@@ -35,6 +35,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   const { updateDisplayName } = useAuth();
   const [appState, setAppState] = useState<AppState>('setup');
   const [dashboardView, setDashboardView] = useState<DashboardView>('studio');
+  const [resultsOriginView, setResultsOriginView] = useState<DashboardView>('studio');
   const [questions, setQuestions] = useState<Question[]>([]);
   const [examConfig, setExamConfig] = useState<ExamConfig | null>(null);
   const [currentResult, setCurrentResult] = useState<ExamResult | null>(null);
@@ -210,15 +211,17 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
 
     setCurrentResult(completedResult);
     setExamHistory(prev => [completedResult, ...prev.slice(0, 49)]);
+    setResultsOriginView('studio');
     setAppState('results');
   }, []);
 
   const handleViewHistoryResult = (result: ExamResult) => {
     setCurrentResult(result);
+    setResultsOriginView('history');
     setAppState('results');
   };
 
-  const handleRestart = useCallback((finalResult: ExamResult) => {
+  const handleResultsNavigate = useCallback((targetView: DashboardView, finalResult: ExamResult) => {
     setExamHistory(prev => {
       const alreadyRecorded = finalResult.date && prev.some(item => item.date === finalResult.date);
       if (alreadyRecorded) return prev;
@@ -229,6 +232,17 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     setQuestions([]);
     setExamConfig(null);
     setCurrentResult(null);
+    setDashboardView(targetView);
+    setAppState('setup');
+  }, []);
+
+  const handleRestart = useCallback((finalResult: ExamResult) => {
+    handleResultsNavigate('studio', finalResult);
+  }, [handleResultsNavigate]);
+
+  const handleExitExam = useCallback(() => {
+    setQuestions([]);
+    setExamConfig(null);
     setAppState('setup');
   }, []);
 
@@ -256,7 +270,12 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   if (appState === 'exam' && examConfig) {
     return (
       <div className="min-h-screen bg-base text-text-1">
-        <ExamScreen questions={questions} config={examConfig} onFinish={handleExamFinish} />
+        <ExamScreen
+          questions={questions}
+          config={examConfig}
+          onFinish={handleExamFinish}
+          onExit={handleExitExam}
+        />
       </div>
     );
   }
@@ -264,7 +283,12 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   if (appState === 'results' && currentResult) {
     return (
       <div className="min-h-screen bg-base text-text-1">
-        <ResultsScreen result={currentResult} onRestart={handleRestart} />
+        <ResultsScreen
+          result={currentResult}
+          onRestart={handleRestart}
+          onNavigate={handleResultsNavigate}
+          returnView={resultsOriginView}
+        />
       </div>
     );
   }
@@ -307,35 +331,35 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
         <div
           role="status"
           data-testid="daily-reminder-banner"
-          className="fixed bottom-4 right-4 z-40 max-w-sm rounded-2xl border border-border bg-card/95 backdrop-blur-md p-4 shadow-xl text-card-foreground"
+          className="fixed bottom-4 right-4 z-40 max-w-sm rounded-none border border-border bg-surface-1/95 backdrop-blur-md p-4 shadow-xl text-text-1"
         >
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Bell className="h-4 w-4" />
+            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-none border border-border bg-surface-2 text-text-1">
+              <Bell className="size-4" aria-hidden="true" />
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
-                <p className="text-sm font-semibold text-card-foreground">{activeReminderCopy.heading}</p>
+                <p className="text-sm font-semibold text-text-1">{activeReminderCopy.heading}</p>
                 <button
                   type="button"
                   onClick={handleDismissReminderBanner}
                   aria-label="Dismiss daily reminder"
-                  className="rounded-md p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="inline-flex size-7 items-center justify-center rounded-none border border-transparent text-text-3 hover:border-border hover:bg-surface-2 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="size-3.5" aria-hidden="true" />
                 </button>
               </div>
-              <p className="mt-1 text-xs text-muted-foreground leading-relaxed">
+              <p className="mt-1 text-xs text-text-2 leading-relaxed">
                 {activeReminderCopy.body}
               </p>
-              <div className="mt-3 flex items-center gap-3">
+              <div className="mt-3 flex items-center gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setDashboardView('studio');
                     handleDismissReminderBanner();
                   }}
-                  className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:opacity-90 transition-opacity"
+                  className="inline-flex h-8 items-center rounded-none border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   {activeReminderCopy.ctaLabel}
                 </button>
@@ -345,7 +369,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
                     setIsEditingReminder(true);
                     setShowReminderOnboarding(true);
                   }}
-                  className="text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+                  className="inline-flex h-8 items-center rounded-none border border-border bg-surface-2 px-3 text-xs font-medium text-text-2 hover:text-text-1 hover:border-foreground/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Change time
                 </button>

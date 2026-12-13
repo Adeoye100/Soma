@@ -725,15 +725,6 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
     };
   }, [cognitiveAttributes]);
 
-  const streakTierLabel =
-    currentStreak >= 7
-      ? 'High-Cadence Scholar'
-      : currentStreak >= 3
-        ? 'Consistent Learner'
-        : currentStreak >= 1
-          ? 'Building Momentum'
-          : 'Start an Exam Today';
-
   const heatmapBgColors = [
     'var(--color-surface-3)',
     '#0e4429',
@@ -775,26 +766,19 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
             type="button"
             onClick={() => void syncAnalytics()}
             disabled={isSyncing}
-            className="flex items-center gap-1.5 px-3 py-2 text-xs font-mono bg-surface-2 border border-border text-text-2 hover:text-text-1 hover:bg-surface-3 transition-colors disabled:opacity-50"
-            title="Refresh live analytics from server and local sessions"
+            className="inline-flex h-9 items-center gap-1.5 rounded-none px-3.5 text-xs font-medium bg-surface-2 border border-border text-text-2 hover:border-foreground/40 hover:text-text-1 hover:bg-surface-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 touch-manipulation"
+            title="Refresh live analytics"
           >
-            <RefreshCw className={`size-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`size-3.5 ${isSyncing ? 'animate-spin' : ''}`} aria-hidden="true" />
             <span>Refresh</span>
           </button>
 
           {/* Streak Counter Pill */}
-          <div className="flex items-center gap-3 px-4 py-2 bg-surface-2 border border-border">
-            <div className="size-8 rounded-none bg-primary text-primary-foreground flex items-center justify-center font-bold">
-              <Flame className="size-4 text-primary-foreground" />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-sm font-semibold text-text-1">
-                {currentStreak} {currentStreak === 1 ? 'Day' : 'Days'} Active Streak
-              </span>
-              <span className="text-[10px] font-mono text-text-3 uppercase">
-                {streakTierLabel}
-              </span>
-            </div>
+          <div className="flex items-center gap-3 h-9 px-3 bg-surface-2 border border-border">
+            <Flame className="size-4 text-text-1 shrink-0" aria-hidden="true" />
+            <span className="text-xs font-semibold tabular-nums text-text-1 whitespace-nowrap">
+              {currentStreak} {currentStreak === 1 ? 'Day' : 'Days'} Active Streak
+            </span>
           </div>
         </div>
       </div>
@@ -803,26 +787,26 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
           <span className="text-[11px] font-mono text-text-3 uppercase">Average Accuracy</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono text-text-1">
+          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
             {stats.totalExams > 0 ? `${stats.averageScore}%` : '--'}
           </span>
-          <span className="text-[10px] text-text-2 flex items-center gap-1">
+          <span className="text-[11px] text-text-2 flex items-center gap-1 tabular-nums">
             {stats.accuracyDelta !== null ? (
               <>
                 {stats.accuracyDelta >= 0 ? (
-                  <TrendingUp className="size-3 text-text-1" />
+                  <TrendingUp className="size-3 text-text-1" aria-hidden="true" />
                 ) : (
-                  <TrendingDown className="size-3 text-text-2" />
+                  <TrendingDown className="size-3 text-text-2" aria-hidden="true" />
                 )}
                 <span>
                   {stats.accuracyDelta >= 0 ? '+' : ''}
-                  {stats.accuracyDelta}% vs earlier exams
+                  {stats.accuracyDelta}% vs earlier
                 </span>
               </>
             ) : (
               <span>
                 {stats.totalExams === 1
-                  ? 'Complete 1 more exam for trend'
+                  ? '1 more exam for trend'
                   : 'No completed exams yet'}
               </span>
             )}
@@ -830,30 +814,30 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
         </div>
 
         <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Questions Answered</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono text-text-1">
+          <span className="text-[11px] font-mono text-text-3 uppercase">Questions</span>
+          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
             {stats.totalQuestions}
           </span>
-          <span className="text-[10px] text-text-2">
+          <span className="text-[11px] text-text-2 tabular-nums">
             Across {stats.totalExams} completed {stats.totalExams === 1 ? 'exam' : 'exams'}
           </span>
         </div>
 
         <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Total Deliberation</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono text-text-1">
+          <span className="text-[11px] font-mono text-text-3 uppercase">Study Time</span>
+          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
             {formatDuration(stats.totalDeliberationSeconds)}
           </span>
-          <span className="text-[10px] text-text-2">Recorded exam deliberation time</span>
+          <span className="text-[11px] text-text-2">Total exam time</span>
         </div>
 
         <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Peak Benchmark</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono text-text-1">
+          <span className="text-[11px] font-mono text-text-3 uppercase">Best Score</span>
+          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
             {stats.totalExams > 0 ? `${stats.bestScore}%` : '--'}
           </span>
-          <span className="text-[10px] text-text-2 truncate">
-            {stats.bestExamTitle ? stats.bestExamTitle : 'No exams recorded yet'}
+          <span className="text-[11px] text-text-2 truncate">
+            {stats.bestExamTitle ? stats.bestExamTitle : 'No exams yet'}
           </span>
         </div>
       </div>
@@ -953,10 +937,11 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
                   key={yr}
                   type="button"
                   onClick={() => setSelectedYear(yr)}
-                  className={`px-2 py-0.5 font-mono text-[11px] transition-colors ${
+                  aria-pressed={selectedYear === yr}
+                  className={`inline-flex h-8 items-center rounded-none border px-2.5 font-mono text-[11px] tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
                     selectedYear === yr
-                      ? 'bg-primary text-primary-foreground font-semibold'
-                      : 'text-text-2 hover:text-text-1 hover:bg-surface-2'
+                      ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                      : 'border-border text-text-2 hover:border-foreground/40 hover:text-text-1 hover:bg-surface-2'
                   }`}
                 >
                   {yr}
@@ -1004,11 +989,10 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-semibold text-text-1 font-mono uppercase tracking-wide">
-                Deliberation vs. Accuracy Trajectory
+                Pace vs. Accuracy
               </h3>
               <p className="text-xs text-text-2">
-                Average think time per question (seconds) versus scoring accuracy (%) across your
-                real exam sessions.
+                Seconds per question compared with exam accuracy.
               </p>
             </div>
             <div className="flex items-center gap-3 text-xs font-mono">
@@ -1170,8 +1154,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
           </div>
 
           <p className="text-xs text-text-2">
-            Multi-axis profile computed strictly from your recorded exam accuracy, pacing, rigor,
-            and topic coverage.
+            6-axis profile from your exam scores, pace, and topic breadth.
           </p>
 
           <div className="relative w-full h-[360px] bg-surface-2/50 border border-border flex items-center justify-center p-2 select-none overflow-hidden">
@@ -1302,8 +1285,7 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
           </div>
 
           <p className="text-xs text-text-2">
-            Cumulative accuracy evaluated across the real topics and subjects from your completed
-            exams.
+            Accuracy by topic across completed exams.
           </p>
 
           <div className="h-64 w-full pt-2">

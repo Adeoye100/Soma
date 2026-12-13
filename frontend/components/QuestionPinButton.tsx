@@ -33,10 +33,10 @@ const QuestionPinButton: React.FC<QuestionPinButtonProps> = ({
       aria-pressed={isPinned}
       aria-label={isPinned ? 'Unpin question' : 'Pin question to Knowledge Vault'}
       title={isPinned ? 'Remove question from Knowledge Vault' : 'Pin question to Knowledge Vault'}
-      className={`inline-flex items-center gap-1.5 border border-border px-2.5 py-1.5 text-xs font-medium text-text-2 transition-colors hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring ${className}`}
+      className={`inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-surface-1 px-3 text-xs font-medium text-text-2 transition-colors hover:border-foreground/40 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${className}`}
     >
       <Pin className="size-3.5" fill={isPinned ? 'currentColor' : 'none'} aria-hidden="true" />
-      <span>{isPinned ? 'Pinned' : 'Pin question'}</span>
+      <span>{isPinned ? 'Pinned' : 'Pin'}</span>
     </button>
   );
 };

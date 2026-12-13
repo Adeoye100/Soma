@@ -507,7 +507,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   if (isLoading) {
     return (
       <div className="min-h-[500px] flex items-center justify-center">
-        <Loader text="Synthesizing personalized exam questions from your parameters..." />
+        <Loader text="Building your exam…" />
       </div>
     );
   }
@@ -559,7 +559,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
       {/* Conversational AI Prompt / Study Launcher Card */}
       <div
-        className={`w-full bg-surface-1 border transition-all duration-200 p-4 sm:p-5 shadow-sm ${
+        className={`w-full rounded-none bg-surface-1 border transition-colors duration-200 p-4 sm:p-5 shadow-sm ${
           isDragging
             ? 'border-foreground bg-surface-2'
             : 'border-border'
@@ -595,7 +595,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               data-gramm="false"
               data-gramm_editor="false"
               data-enable-grammarly="false"
-              placeholder="Enter topics separated by commas, or leave blank to draw from your attached files..."
+              placeholder="Enter topics, or attach study notes…"
+              aria-label="Exam topics or study prompt"
               className="studio-prompt-textarea w-full bg-transparent resize-none text-sm sm:text-base font-normal leading-relaxed text-foreground placeholder:text-muted-foreground placeholder:opacity-100 focus:outline-none py-1.5 min-h-[68px]"
             />
           </div>
@@ -645,10 +646,11 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                       <button
                         type="button"
                         onClick={() => handleRemoveMaterial(idx)}
-                        className="text-text-3 hover:text-text-1 ml-1"
+                        className="inline-flex size-5 items-center justify-center text-text-3 hover:text-text-1 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="Remove file"
+                        aria-label={`Remove ${mat.name}`}
                       >
-                        <X className="size-3" />
+                        <X className="size-3" aria-hidden="true" />
                       </button>
                     </div>
                   );
@@ -666,9 +668,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           )}
 
           {/* Prompt Action Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border text-xs">
-            {/* Left Controls: File Upload & Config toggle */}
-            <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-border text-xs">
+            {/* Left Controls: File Upload, Settings & Proctoring */}
+            <div className="flex flex-wrap items-center gap-2">
               <input
                 ref={fileInputRef}
                 type="file"
@@ -687,49 +689,50 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 disabled={isExtracting || isAtMaterialLimit}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border border-border transition-colors font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                className="inline-flex h-9 items-center gap-1.5 rounded-none border border-border bg-surface-2 px-3 text-xs font-medium text-text-2 transition-colors hover:border-foreground/40 hover:bg-surface-3 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed touch-manipulation"
                 title={
                   isExtracting
                     ? 'Extracting text from the selected file'
                     : isAtMaterialLimit
                       ? `Maximum of ${maxMaterials} study materials attached. Remove one to add another.`
                       : maxMaterials !== null
-                        ? `Attach up to ${maxMaterials} study files (up to ${maxFileSizeMb} MB each)`
-                        : `Attach study files (up to ${maxFileSizeMb} MB each)`
+                        ? `Attach up to ${maxMaterials} files (${maxFileSizeMb} MB max each)`
+                        : `Attach study files (${maxFileSizeMb} MB max each)`
                 }
               >
-                {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" /> : <Upload className="size-3.5" />}
+                {isExtracting ? <LoaderCircle className="size-3.5 animate-spin" aria-hidden="true" /> : <Upload className="size-3.5" aria-hidden="true" />}
                 <span>
                   {isExtracting
-                    ? 'Extracting'
+                    ? 'Extracting…'
                     : isAtMaterialLimit
-                      ? `Max ${maxMaterials} Files`
-                      : 'Attach Files'}
+                      ? `Max ${maxMaterials}`
+                      : 'Attach'}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowConfig(v => !v)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 border transition-colors font-medium ${
+                aria-expanded={showConfig}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-none border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
                   showConfig
                     ? 'bg-primary text-primary-foreground border-primary font-semibold'
-                    : 'bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border-border'
+                    : 'bg-surface-2 hover:bg-surface-3 hover:border-foreground/40 text-text-2 hover:text-text-1 border-border'
                 }`}
               >
-                <SlidersHorizontal className="size-3.5" />
-                <span>Config</span>
-                {showConfig ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+                <SlidersHorizontal className="size-3.5" aria-hidden="true" />
+                <span>Settings</span>
+                {showConfig ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
               </button>
 
               <button
                 type="button"
                 aria-pressed={proctoringEnabled}
                 onClick={() => void handleToggleProctoring()}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 border transition-colors font-medium ${
+                className={`inline-flex h-9 items-center gap-1.5 rounded-none border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
                   proctoringEnabled
                     ? 'bg-primary text-primary-foreground border-primary font-semibold'
-                    : 'bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border-border'
+                    : 'bg-surface-2 hover:bg-surface-3 hover:border-foreground/40 text-text-2 hover:text-text-1 border-border'
                 }`}
                 title="Turn optional in-browser face proctoring on or off"
               >
@@ -745,15 +748,15 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             {isExtracting && (
               <div className="w-full flex items-center gap-2 text-[11px] font-mono text-text-3" role="status" aria-live="polite">
                 <LoaderCircle className="size-3 animate-spin" aria-hidden="true" />
-                <span>Extracting {extractingFileName || 'file'}...</span>
+                <span>Extracting {extractingFileName || 'file'}…</span>
               </div>
             )}
 
-            {/* Right Controls: Model / Session indicator and Launch CTA */}
-            <div className="flex items-center gap-3">
+            {/* Right Controls: Quota, Duration & Launch CTA */}
+            <div className="flex items-center gap-2.5 ml-auto">
               {dailyQuota && (
                 <div
-                  className="hidden md:flex items-center gap-1.5 px-2 py-1 text-[11px] font-mono border border-border text-text-2"
+                  className="hidden md:inline-flex h-9 items-center px-2.5 text-[11px] font-mono tabular-nums border border-border text-text-2"
                   title={
                     dailyQuota.isUnlimited
                       ? 'Unlimited daily exams enabled for this account'
@@ -763,23 +766,23 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                   <span>
                     {dailyQuota.isUnlimited
                       ? 'Unlimited'
-                      : `${dailyQuota.remaining}/${dailyQuota.limit} left today`}
+                      : `${dailyQuota.remaining}/${dailyQuota.limit} left`}
                   </span>
                 </div>
               )}
 
-              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono text-text-3">
-                <Clock className="size-3" />
+              <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-text-3">
+                <Clock className="size-3" aria-hidden="true" />
                 <span>{config.numQuestions} Qs · {formattedDuration}</span>
               </div>
 
               <button
                 type="submit"
                 disabled={isExtracting || Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
-                className="flex items-center gap-2 px-4 py-2 bg-primary text-primary-foreground text-xs sm:text-sm font-semibold hover:bg-primary/90 active:scale-[0.98] transition-all shadow-sm disabled:opacity-40 disabled:cursor-not-allowed"
+                className="inline-flex h-9 items-center gap-2 rounded-none border border-primary bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
               >
                 <span>Launch Exam</span>
-                <ArrowUp className="size-3.5" />
+                <ArrowUp className="size-3.5" aria-hidden="true" />
               </button>
             </div>
           </div>
@@ -787,32 +790,34 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
         {/* Detailed Configuration Accordion */}
         {showConfig && (
-          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 text-xs">
+          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             {/* Exam Format */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
-                Exam Format
+              <label htmlFor="studio-exam-format" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
+                Format
               </label>
               <select
+                id="studio-exam-format"
                 value={config.type}
                 onChange={(e) => setConfig(prev => ({ ...prev, type: e.target.value as ExamType }))}
-                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
+                className="h-9 rounded-none bg-surface-2 border border-border text-text-1 px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <option value={ExamType.OBJECTIVE}>Multiple Choice &amp; Fill-in-the-Gap</option>
+                <option value={ExamType.OBJECTIVE}>Objective &amp; Fill-in-Gap</option>
                 <option value={ExamType.SHORT_ANSWER}>Short Answer</option>
-                <option value={ExamType.ESSAY}>Essay / Long Form</option>
+                <option value={ExamType.ESSAY}>Essay</option>
               </select>
             </div>
 
             {/* Difficulty */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
+              <label htmlFor="studio-exam-difficulty" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
                 Difficulty
               </label>
               <select
+                id="studio-exam-difficulty"
                 value={config.difficulty}
                 onChange={(e) => setConfig(prev => ({ ...prev, difficulty: e.target.value as Difficulty }))}
-                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
+                className="h-9 rounded-none bg-surface-2 border border-border text-text-1 px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value={Difficulty.BEGINNER}>Beginner</option>
                 <option value={Difficulty.INTERMEDIATE}>Intermediate</option>
@@ -822,13 +827,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Question Count */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
-                Questions Count
+              <label htmlFor="studio-exam-count" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
+                Questions
               </label>
               <select
+                id="studio-exam-count"
                 value={config.numQuestions}
                 onChange={(e) => setConfig(prev => ({ ...prev, numQuestions: parseInt(e.target.value, 10) }))}
-                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
+                className="h-9 rounded-none bg-surface-2 border border-border text-text-1 px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value={5}>5 Questions</option>
                 <option value={10}>10 Questions</option>
@@ -839,13 +845,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
             {/* Time Intensity */}
             <div className="flex flex-col gap-1.5">
-              <label className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
-                Pacing Intensity
+              <label htmlFor="studio-exam-pace" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
+                Pace
               </label>
               <select
+                id="studio-exam-pace"
                 value={config.intensity}
                 onChange={(e) => setConfig(prev => ({ ...prev, intensity: e.target.value as TimeIntensity }))}
-                className="bg-surface-2 border border-border text-text-1 p-2 focus:outline-none focus:border-foreground"
+                className="h-9 rounded-none bg-surface-2 border border-border text-text-1 px-2.5 text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <option value={TimeIntensity.RELAXED}>Relaxed (3 min/q)</option>
                 <option value={TimeIntensity.MODERATE}>Standard (1.5 min/q)</option>

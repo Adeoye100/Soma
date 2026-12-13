@@ -1,9 +1,23 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ExamResult } from '../types';
-import { CheckCircle2, XCircle, Download, RotateCw, ExternalLink, BookOpen, ShieldCheck, ShieldAlert } from 'lucide-react';
+import { DashboardView } from './dashboard/types';
+import {
+  ArrowLeft,
+  ArrowUp,
+  BarChart3,
+  BookOpen,
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  FolderArchive,
+  Layers,
+  RotateCw,
+  ShieldAlert,
+  ShieldCheck,
+  XCircle,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
 import { formatPinnedAnswer } from '../services/pinnedQuestions';
 
@@ -17,12 +31,20 @@ declare global {
 interface ResultsScreenProps {
   result: ExamResult;
   onRestart: (result: ExamResult) => void;
+  onNavigate?: (view: DashboardView, result: ExamResult) => void;
+  returnView?: DashboardView;
 }
 
-const ResultsScreen: React.FC<ResultsScreenProps> = ({ result, onRestart }) => {
+const ResultsScreen: React.FC<ResultsScreenProps> = ({
+  result,
+  onRestart,
+  onNavigate,
+  returnView = 'studio',
+}) => {
     const reportRef = useRef<HTMLDivElement>(null);
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
+    const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'correct'>('all');
     const { questions, evaluations, config } = result;
 
     const totalScore = useMemo(() => evaluations.reduce((sum, e) => sum + e.score, 0), [evaluations]);
@@ -124,225 +146,443 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
         }
     };
 
+    const buildResultToSave = (): ExamResult => ({
+        ...result,
+        score: accuracy,
+        totalQuestions: questions.length,
+    });
+
+    const navigateTo = (targetView: DashboardView) => {
+        const resultToSave = buildResultToSave();
+        if (onNavigate) {
+            onNavigate(targetView, resultToSave);
+        } else {
+            onRestart(resultToSave);
+        }
+    };
+
     const handleRestart = () => {
-        const resultToSave: ExamResult = { ...result, score: accuracy, totalQuestions: questions.length };
-        onRestart(resultToSave);
-    }
+        onRestart(buildResultToSave());
+    };
+
+    const correctCount = useMemo(
+        () => evaluations.filter((e) => e.isCorrect).length,
+        [evaluations]
+    );
+    const incorrectCount = Math.max(0, questions.length - correctCount);
+
+    const reviewEntries = useMemo(
+        () =>
+            questions
+                .map((q, index) => ({
+                    q,
+                    index,
+                    evaluation: evaluations[index],
+                    isCorrect: Boolean(evaluations[index]?.isCorrect),
+                }))
+                .filter((entry) => {
+                    if (reviewFilter === 'incorrect') return !entry.isCorrect;
+                    if (reviewFilter === 'correct') return entry.isCorrect;
+                    return true;
+                }),
+        [questions, evaluations, reviewFilter]
+    );
+
+    const backLabel = returnView === 'history' ? 'Back to History' : 'Back to Studio';
 
     return (
-        <div className="max-w-7xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in">
-             <div ref={reportRef} className="bg-card text-card-foreground border border-border p-3 sm:p-6 md:p-8 rounded-xl shadow-xs transition-colors duration-200">
-                <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
-                    <h2 className="text-2xl sm:text-3xl font-bold text-center text-primary mb-6 transition-colors duration-200">Exam Results</h2>
-
-                    {/* Summary */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-6 mb-8">
-                        <div className="bg-muted/50 border border-border/50 p-4 sm:p-6 rounded-xl text-center transition-colors duration-200">
-                            <h3 className="text-sm sm:text-base font-semibold text-muted-foreground transition-colors duration-200">Accuracy</h3>
-                            <p className={`text-3xl sm:text-4xl font-bold ${accuracy >= 70 ? 'text-success' : 'text-destructive'}`}>{accuracy.toFixed(1)}%</p>
-                        </div>
-                        <div className="bg-muted/50 border border-border/50 p-4 sm:p-6 rounded-xl text-center transition-colors duration-200">
-                             <h3 className="text-sm sm:text-base font-semibold text-muted-foreground transition-colors duration-200">Correct</h3>
-                            <p className="text-3xl sm:text-4xl font-bold text-foreground transition-colors duration-200">{evaluations.filter(e => e.isCorrect).length}/{evaluations.length}</p>
-                        </div>
-                         <div className="bg-muted/50 border border-border/50 p-4 sm:p-6 rounded-xl text-center transition-colors duration-200">
-                             <h3 className="text-sm sm:text-base font-semibold text-muted-foreground transition-colors duration-200">Type</h3>
-                            <p className="text-xl sm:text-2xl font-bold text-foreground capitalize transition-colors duration-200">{config.type}</p>
-                        </div>
+        <div className="min-h-screen bg-base text-text-1 animate-fade-in">
+            {/* Sticky Post-Exam Navigation Bar */}
+            <header className="sticky top-0 z-30 border-b border-border bg-base/95 backdrop-blur-md">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 min-w-0">
+                        <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => navigateTo(returnView)}
+                            data-testid="results-back-button"
+                        >
+                            <ArrowLeft className="size-3.5" aria-hidden="true" />
+                            <span>{backLabel}</span>
+                        </Button>
+                        <span className="hidden md:inline text-xs text-text-3 truncate max-w-[220px]">
+                            {config.title || 'Exam Results'}
+                        </span>
                     </div>
 
-                    {/* Proctoring Integrity Summary (shown only for proctored exams) */}
-                    {result.proctoringSummary && (
-                      <div
-                        data-testid="exam-integrity-summary"
-                        className={`mb-8 p-4 sm:p-5 bg-card/80 border border-border border-l-4 ${
-                          result.proctoringSummary.flagged
-                            ? 'border-l-red-500'
-                            : result.proctoringSummary.integrityScore < 90
-                              ? 'border-l-amber-500'
-                              : 'border-l-emerald-500'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                          <div className="flex items-center gap-2">
-                            {result.proctoringSummary.flagged ? (
-                              <ShieldAlert className="size-4 text-red-500" aria-hidden="true" />
-                            ) : (
-                              <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />
-                            )}
-                            <h3 className="text-sm font-semibold text-foreground">
-                              Exam Integrity Summary
-                            </h3>
-                            <span className="text-xs font-mono text-muted-foreground">
-                              {result.proctoringSummary.flagged ? '[Flagged]' : '[Verified]'}
+                    <nav aria-label="Post-exam destinations" className="flex items-center gap-1.5 overflow-x-auto">
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigateTo('studio')}
+                        >
+                            <RotateCw className="size-3.5" aria-hidden="true" />
+                            <span>New Exam</span>
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigateTo('analytics')}
+                        >
+                            <BarChart3 className="size-3.5" aria-hidden="true" />
+                            <span>Analytics</span>
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigateTo('history')}
+                        >
+                            <FolderArchive className="size-3.5" aria-hidden="true" />
+                            <span>History</span>
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => navigateTo('library')}
+                        >
+                            <Layers className="size-3.5" aria-hidden="true" />
+                            <span>Vault</span>
+                        </Button>
+                        <Button
+                            variant="secondary"
+                            size="sm"
+                            onClick={handleDownloadReport}
+                            loading={isDownloading}
+                            aria-label="Export exam report"
+                        >
+                            <Download className="size-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">{isDownloading ? 'Exporting…' : 'Export'}</span>
+                        </Button>
+                    </nav>
+                </div>
+            </header>
+
+            <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+                <div ref={reportRef} className="space-y-6">
+                    {/* Header & Compact KPI Strip */}
+                    <section className="border border-border bg-surface-1 p-5 sm:p-6 space-y-5">
+                        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 border-b border-border pb-4">
+                            <div className="min-w-0">
+                                <p className="text-[11px] font-mono uppercase tracking-wider text-text-3">
+                                    Exam Summary
+                                </p>
+                                <h1
+                                    className="text-2xl sm:text-3xl font-medium tracking-tight text-text-1 font-serif truncate"
+                                    style={{ fontFamily: "'ITC Garamond Std', Georgia, serif" }}
+                                >
+                                    {config.title || 'Exam Results'}
+                                </h1>
+                            </div>
+                            <span className="text-xs font-mono text-text-2 capitalize shrink-0">
+                                {config.type}
                             </span>
-                          </div>
-                          <span className="text-sm font-mono font-semibold text-foreground">
-                            {result.proctoringSummary.integrityScore}% Integrity · {result.proctoringSummary.totalViolations}{' '}
-                            {result.proctoringSummary.totalViolations === 1 ? 'event' : 'events'}
-                          </span>
                         </div>
 
-                        {result.proctoringSummary.violations.length > 0 ? (
-                          <ul className="mt-3 space-y-1.5 text-xs text-muted-foreground border-t border-border pt-3">
-                            {result.proctoringSummary.violations.slice(0, 6).map((item) => (
-                              <li key={item.id} className="flex items-center justify-between gap-2">
-                                <span>{item.reason}</span>
-                                <span className="font-mono text-[11px] uppercase shrink-0">
-                                  [{item.violationType}]
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
+                                <span className="text-[11px] font-mono uppercase text-text-3">Accuracy</span>
+                                <p className={`text-3xl font-bold font-mono tabular-nums ${accuracy >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                                    {accuracy.toFixed(1)}%
+                                </p>
+                            </div>
+                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
+                                <span className="text-[11px] font-mono uppercase text-text-3">Correct</span>
+                                <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
+                                    {correctCount}/{evaluations.length}
+                                </p>
+                            </div>
+                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
+                                <span className="text-[11px] font-mono uppercase text-text-3">Missed</span>
+                                <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
+                                    {incorrectCount}
+                                </p>
+                            </div>
+                        </div>
+
+                        {/* Proctoring Integrity Summary (shown only for proctored exams) */}
+                        {result.proctoringSummary && (
+                          <div
+                            data-testid="exam-integrity-summary"
+                            className={`p-4 bg-base/60 border border-border border-l-4 ${
+                              result.proctoringSummary.flagged
+                                ? 'border-l-red-500'
+                                : result.proctoringSummary.integrityScore < 90
+                                  ? 'border-l-amber-500'
+                                  : 'border-l-emerald-500'
+                            }`}
+                          >
+                            <div className="flex flex-wrap items-center justify-between gap-3">
+                              <div className="flex items-center gap-2">
+                                {result.proctoringSummary.flagged ? (
+                                  <ShieldAlert className="size-4 text-red-500" aria-hidden="true" />
+                                ) : (
+                                  <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />
+                                )}
+                                <h2 className="text-sm font-semibold text-text-1">
+                                  Exam Integrity Summary
+                                </h2>
+                                <span className="text-xs font-mono text-text-3">
+                                  {result.proctoringSummary.flagged ? '[Flagged]' : '[Verified]'}
                                 </span>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : (
-                          <p className="text-xs text-muted-foreground">
-                            No integrity violations recorded during this sitting.
-                          </p>
+                              </div>
+                              <span className="text-xs font-mono font-semibold tabular-nums text-text-1">
+                                {result.proctoringSummary.integrityScore}% Integrity · {result.proctoringSummary.totalViolations}{' '}
+                                {result.proctoringSummary.totalViolations === 1 ? 'event' : 'events'}
+                              </span>
+                            </div>
+
+                            {result.proctoringSummary.violations.length > 0 ? (
+                              <ul className="mt-3 space-y-1.5 text-xs text-text-2 border-t border-border pt-3">
+                                {result.proctoringSummary.violations.slice(0, 6).map((item) => (
+                                  <li key={item.id} className="flex items-center justify-between gap-2">
+                                    <span>{item.reason}</span>
+                                    <span className="font-mono text-[11px] uppercase shrink-0 text-text-3">
+                                      [{item.violationType}]
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            ) : (
+                              <p className="mt-1.5 text-xs text-text-3">
+                                No integrity violations recorded.
+                              </p>
+                            )}
+                          </div>
                         )}
-                      </div>
-                    )}
+                    </section>
 
                     {/* Topic Performance */}
-                    <div className="mb-8">
-                        <h3 className="text-xl sm:text-2xl font-bold mb-4 transition-colors duration-200">Topic Performance</h3>
-                        <div className="w-full h-64 sm:h-80 bg-muted/30 border border-border/40 p-3 sm:p-4 rounded-xl overflow-x-auto transition-colors duration-200">
-                            <ResponsiveContainer width="100%" height="100%" minWidth={300}>
-                                <BarChart data={topicPerformance} margin={{ top: 5, right: 10, left: -20, bottom: 5 }}>
-                                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                                    <XAxis dataKey="name" tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} />
-                                    <YAxis unit="%" tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} />
-                                    <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', color: 'hsl(var(--card-foreground))', borderRadius: '8px', fontSize: '12px' }} cursor={{fill: 'hsl(var(--muted) / 0.3)'}} />
-                                    <Legend wrapperStyle={{ fontSize: '12px' }} />
-                                    <Bar dataKey="performance" fill="hsl(var(--primary))" radius={[4, 4, 0, 0]} />
-                                </BarChart>
-                            </ResponsiveContainer>
+                    {topicPerformance.length > 0 && (
+                        <section className="border border-border bg-surface-1 p-5 sm:p-6">
+                            <h2 className="text-sm font-mono font-semibold uppercase tracking-wider text-text-1 mb-4">
+                                Topic Performance
+                            </h2>
+                            <div className="w-full h-56 bg-base/60 border border-border p-3 overflow-x-auto">
+                                <ResponsiveContainer width="100%" height="100%" minWidth={280}>
+                                    <BarChart data={topicPerformance} margin={{ top: 8, right: 12, left: -16, bottom: 4 }}>
+                                        <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                                        <XAxis dataKey="name" tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} />
+                                        <YAxis unit="%" domain={[0, 100]} tick={{ fontSize: 12, fill: 'hsl(var(--muted-foreground))' }} />
+                                        <Tooltip
+                                            contentStyle={{
+                                                backgroundColor: 'hsl(var(--card))',
+                                                border: '1px solid hsl(var(--border))',
+                                                color: 'hsl(var(--card-foreground))',
+                                                borderRadius: '0px',
+                                                fontSize: '12px',
+                                            }}
+                                            cursor={{ fill: 'hsl(var(--muted) / 0.3)' }}
+                                        />
+                                        <Bar dataKey="performance" fill="hsl(var(--primary))" radius={[0, 0, 0, 0]} />
+                                    </BarChart>
+                                </ResponsiveContainer>
+                            </div>
+                        </section>
+                    )}
+
+                    {/* Detailed Review with Quick Filter */}
+                    <section className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h2 className="text-sm font-mono font-semibold uppercase tracking-wider text-text-1">
+                                Answer Review
+                            </h2>
+                            <div className="flex items-center gap-1 p-1 bg-surface-1 border border-border" role="tablist" aria-label="Filter reviewed questions">
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={reviewFilter === 'all'}
+                                    onClick={() => setReviewFilter('all')}
+                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        reviewFilter === 'all'
+                                            ? 'bg-primary text-primary-foreground font-semibold'
+                                            : 'text-text-2 hover:text-text-1'
+                                    }`}
+                                >
+                                    All ({questions.length})
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={reviewFilter === 'incorrect'}
+                                    onClick={() => setReviewFilter('incorrect')}
+                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        reviewFilter === 'incorrect'
+                                            ? 'bg-primary text-primary-foreground font-semibold'
+                                            : 'text-text-2 hover:text-text-1'
+                                    }`}
+                                >
+                                    Missed ({incorrectCount})
+                                </button>
+                                <button
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={reviewFilter === 'correct'}
+                                    onClick={() => setReviewFilter('correct')}
+                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                        reviewFilter === 'correct'
+                                            ? 'bg-primary text-primary-foreground font-semibold'
+                                            : 'text-text-2 hover:text-text-1'
+                                    }`}
+                                >
+                                    Correct ({correctCount})
+                                </button>
+                            </div>
                         </div>
-                    </div>
 
-                    {/* Detailed Review */}
-                    <div>
-                        <h3 className="text-xl sm:text-2xl font-bold mb-4 transition-colors duration-200">Review</h3>
-                        <div className="space-y-4 sm:space-y-6">
-                            {questions.map((q, i) => {
-                                const evaluation = evaluations[i];
-                                const isCorrect = Boolean(evaluation?.isCorrect);
-                                const references = Array.isArray(evaluation?.references) ? evaluation.references : [];
-                                const resolvedAnswer = formatPinnedAnswer(
-                                    q.correctAnswer || evaluation?.correctAnswer,
-                                    evaluation?.feedback
-                                );
+                        {reviewEntries.length === 0 ? (
+                            <div className="border border-border bg-surface-1 p-8 text-center text-sm text-text-2">
+                                {reviewFilter === 'incorrect'
+                                    ? 'No missed questions in this exam.'
+                                    : 'No questions match this filter.'}
+                            </div>
+                        ) : (
+                            <div className="space-y-3">
+                                {reviewEntries.map(({ q, index: i, evaluation, isCorrect }) => {
+                                    const references = Array.isArray(evaluation?.references) ? evaluation.references : [];
+                                    const resolvedAnswer = formatPinnedAnswer(
+                                        q.correctAnswer || evaluation?.correctAnswer,
+                                        evaluation?.feedback
+                                    );
 
-                                return (
-                                    <div
-                                        key={q.id || i}
-                                        data-testid={`result-card-${i}`}
-                                        data-result-status={isCorrect ? 'correct' : 'incorrect'}
-                                        className={`p-3 sm:p-5 rounded-xl bg-card/80 border border-l-4 transition-colors duration-200 ${
-                                            isCorrect
-                                                ? 'border-emerald-500/45 border-l-emerald-500'
-                                                : 'border-red-500/45 border-l-red-500'
-                                        }`}
-                                    >
-                                        <div className="flex items-start gap-3">
-                                            <div
-                                                data-testid={`result-icon-${i}`}
-                                                className={`mt-0.5 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border bg-background ${
-                                                    isCorrect
-                                                        ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'
-                                                        : 'border-red-500/50 text-red-600 dark:text-red-400'
-                                                }`}
-                                                aria-label={isCorrect ? 'Correct answer' : 'Incorrect answer'}
-                                            >
-                                                {isCorrect ? (
-                                                    <CheckCircle2 className="h-4 w-4" />
-                                                ) : (
-                                                    <XCircle className="h-4 w-4" />
-                                                )}
-                                            </div>
-                                            <div className="min-w-0 flex-1">
-                                                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                                                    <p className="font-semibold text-sm sm:text-base text-card-foreground break-words transition-colors duration-200">
-                                                        {i + 1}. {q.question}
-                                                    </p>
-                                                    <QuestionPinButton
-                                                        key={q.id || i}
-                                                        question={q}
-                                                        sourceTitle={config.title}
-                                                        resolvedAnswer={resolvedAnswer || undefined}
-                                                        className="self-start shrink-0"
-                                                    />
+                                    return (
+                                        <article
+                                            key={q.id || i}
+                                            data-testid={`result-card-${i}`}
+                                            data-result-status={isCorrect ? 'correct' : 'incorrect'}
+                                            className={`p-4 sm:p-5 rounded-none bg-card/80 border border-l-4 transition-colors ${
+                                                isCorrect
+                                                    ? 'border-emerald-500/45 border-l-emerald-500'
+                                                    : 'border-red-500/45 border-l-red-500'
+                                            }`}
+                                        >
+                                            <div className="flex items-start gap-3">
+                                                <div
+                                                    data-testid={`result-icon-${i}`}
+                                                    className={`mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full border bg-background ${
+                                                        isCorrect
+                                                            ? 'border-emerald-500/50 text-emerald-600 dark:text-emerald-400'
+                                                            : 'border-red-500/50 text-red-600 dark:text-red-400'
+                                                    }`}
+                                                    aria-label={isCorrect ? 'Correct answer' : 'Incorrect answer'}
+                                                >
+                                                    {isCorrect ? (
+                                                        <CheckCircle2 className="size-4" aria-hidden="true" />
+                                                    ) : (
+                                                        <XCircle className="size-4" aria-hidden="true" />
+                                                    )}
                                                 </div>
-
-                                                <p className="text-xs sm:text-sm mt-2 text-card-foreground">
-                                                    <span className="font-semibold text-card-foreground">Your Answer:</span>{' '}
-                                                    <span className="text-muted-foreground transition-colors duration-200">
-                                                        {result.userAnswers[i] || 'No answer'}
-                                                    </span>
-                                                </p>
-
-                                                {!isCorrect && resolvedAnswer && (
-                                                    <p className="text-xs sm:text-sm mt-1 text-card-foreground">
-                                                        <span className="font-semibold text-card-foreground">Correct Answer:</span>{' '}
-                                                        <span className="text-muted-foreground transition-colors duration-200">
-                                                            {resolvedAnswer}
-                                                        </span>
-                                                    </p>
-                                                )}
-
-                                                <div className="mt-3 p-2.5 sm:p-3 rounded-lg bg-muted/60 border border-border/50 transition-colors duration-200">
-                                                    <p className="font-semibold text-xs sm:text-sm text-card-foreground transition-colors duration-200">Feedback:</p>
-                                                    <p className="text-xs sm:text-sm text-muted-foreground mt-0.5 transition-colors duration-200">
-                                                        {evaluation?.feedback || 'No feedback available.'}
-                                                    </p>
-                                                </div>
-
-                                                {references.length > 0 && (
-                                                    <div className="mt-3 pt-2.5 border-t border-border/50">
-                                                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground mb-2">
-                                                            <BookOpen className="h-3.5 w-3.5" />
-                                                            <span>Verified References</span>
+                                                <div className="min-w-0 flex-1 space-y-2.5">
+                                                    <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                                                        <p className="font-semibold text-sm sm:text-base text-card-foreground break-words leading-snug">
+                                                            {i + 1}. {q.question}
                                                         </p>
-                                                        <div className="flex flex-wrap gap-2">
-                                                            {references.map((ref, refIdx) => (
-                                                                <a
-                                                                    key={`${ref.url}-${refIdx}`}
-                                                                    href={ref.url}
-                                                                    target="_blank"
-                                                                    rel="noopener noreferrer"
-                                                                    className="inline-flex items-center gap-1.5 rounded-md border border-border bg-background/80 px-2.5 py-1 text-xs text-foreground hover:border-primary/50 hover:text-primary transition-colors"
-                                                                >
-                                                                    <span className="max-w-[240px] truncate font-medium">{ref.title}</span>
-                                                                    <span className="text-[10px] text-muted-foreground">({ref.source})</span>
-                                                                    <ExternalLink className="h-3 w-3 flex-shrink-0 text-muted-foreground" />
-                                                                </a>
-                                                            ))}
-                                                        </div>
+                                                        <QuestionPinButton
+                                                            key={q.id || i}
+                                                            question={q}
+                                                            sourceTitle={config.title}
+                                                            resolvedAnswer={resolvedAnswer || undefined}
+                                                            className="self-start shrink-0"
+                                                        />
                                                     </div>
-                                                )}
-                                            </div>
-                                        </div>
-                                    </div>
-                                );
-                            })}
-                        </div>
-                    </div>
-                </div></ShaderBackground>
-            </div>
 
-            {/* Action Buttons */}
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center sm:gap-4">
-                <Button variant="outline" onClick={handleRestart} className="w-full sm:w-auto h-11 px-6">
-                    <RotateCw className="h-4 w-4 mr-2" />
-                    <span>Take Another</span>
-                </Button>
-                <Button onClick={handleDownloadReport} loading={isDownloading} className="w-full sm:w-auto h-11 px-6" aria-label="Download exam report">
-                    <Download className="h-4 w-4 mr-2" />
-                    <span aria-live="polite">{isDownloading ? 'Preparing report…' : 'Download report'}</span>
-                </Button>
-            </div>
-            {downloadError && (
-                <p className="mt-3 text-center text-sm text-destructive" role="alert">{downloadError}</p>
-            )}
+                                                    <div className="space-y-1 text-xs sm:text-sm">
+                                                        <p className="text-card-foreground">
+                                                            <span className="font-semibold">Your answer:</span>{' '}
+                                                            <span className="text-muted-foreground">
+                                                                {result.userAnswers[i] || 'No answer'}
+                                                            </span>
+                                                        </p>
+
+                                                        {!isCorrect && resolvedAnswer && (
+                                                            <p className="text-card-foreground">
+                                                                <span className="font-semibold">Correct answer:</span>{' '}
+                                                                <span className="text-muted-foreground">
+                                                                    {resolvedAnswer}
+                                                                </span>
+                                                            </p>
+                                                        )}
+                                                    </div>
+
+                                                    <div className="p-3 rounded-none bg-muted/50 border border-border text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                                                        {evaluation?.feedback || 'No feedback available.'}
+                                                    </div>
+
+                                                    {references.length > 0 && (
+                                                        <div className="pt-2 border-t border-border">
+                                                            <p className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-2">
+                                                                <BookOpen className="size-3.5" aria-hidden="true" />
+                                                                <span>References</span>
+                                                            </p>
+                                                            <div className="flex flex-wrap gap-2">
+                                                                {references.map((ref, refIdx) => (
+                                                                    <a
+                                                                        key={`${ref.url}-${refIdx}`}
+                                                                        href={ref.url}
+                                                                        target="_blank"
+                                                                        rel="noopener noreferrer"
+                                                                        className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-background/80 px-2.5 text-xs text-foreground hover:border-foreground/50 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                                    >
+                                                                        <span className="max-w-[220px] truncate font-medium">{ref.title}</span>
+                                                                        <span className="text-[10px] text-muted-foreground">({ref.source})</span>
+                                                                        <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                                    </a>
+                                                                ))}
+                                                            </div>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        </article>
+                                    );
+                                })}
+                            </div>
+                        )}
+                    </section>
+                </div>
+
+                {/* Bottom Action Footer */}
+                <footer className="border-t border-border pt-6 pb-8 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3">
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                        <Button onClick={handleRestart} size="lg">
+                            <RotateCw className="size-4" aria-hidden="true" />
+                            <span>Take Another Exam</span>
+                        </Button>
+                        <Button variant="outline" size="lg" onClick={() => navigateTo('analytics')}>
+                            <BarChart3 className="size-4" aria-hidden="true" />
+                            <span>View Analytics</span>
+                        </Button>
+                        <Button variant="outline" size="lg" onClick={() => navigateTo('history')}>
+                            <FolderArchive className="size-4" aria-hidden="true" />
+                            <span>History</span>
+                        </Button>
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row gap-2.5">
+                        <Button
+                            variant="secondary"
+                            size="lg"
+                            onClick={handleDownloadReport}
+                            loading={isDownloading}
+                            aria-label="Download exam report"
+                        >
+                            <Download className="size-4" aria-hidden="true" />
+                            <span aria-live="polite">{isDownloading ? 'Preparing report…' : 'Download Report'}</span>
+                        </Button>
+                        <Button
+                            variant="ghost"
+                            size="lg"
+                            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                            aria-label="Back to top"
+                        >
+                            <ArrowUp className="size-4" aria-hidden="true" />
+                            <span>Top</span>
+                        </Button>
+                    </div>
+                </footer>
+                {downloadError && (
+                    <p className="text-center text-sm text-destructive" role="alert">{downloadError}</p>
+                )}
+            </main>
         </div>
     );
 };

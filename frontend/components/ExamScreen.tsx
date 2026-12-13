@@ -1,10 +1,10 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ShieldOff } from 'lucide-react';
 import { ExamConfig, Question, TimeIntensity, UserAnswer, ExamType, Evaluation } from '../types';
 import { evaluateExam } from '../services/geminiService';
 import { Button } from '@/components/ui/button';
 import Loader from './Loader';
-import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
 import ProctorMonitor from './ProctorMonitor';
 import { syncPinnedQuestionAnswers } from '../services/pinnedQuestions';
@@ -21,6 +21,7 @@ interface ExamScreenProps {
     config: ExamConfig;
     proctoringSummary?: ProctoringSessionSummary;
   }) => void;
+  onExit?: () => void;
 }
 
 const timePerQuestion: Record<TimeIntensity, number> = {
@@ -29,7 +30,7 @@ const timePerQuestion: Record<TimeIntensity, number> = {
   [TimeIntensity.CHALLENGING]: 45,
 };
 
-const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) => {
+const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, onExit }) => {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<UserAnswer[]>(Array(questions.length).fill(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -124,16 +125,59 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
   const minutes = Math.floor(timeLeft / 60);
   const seconds = timeLeft % 60;
 
+  const handleExitClick = () => {
+    if (!onExit) return;
+    if (window.confirm('Leave this exam? Your current answers will not be saved.')) {
+      onExit();
+    }
+  };
+
   if (isSubmitting) {
       return (
           <div className="flex flex-col items-center justify-center h-[60vh]">
-              <Loader text="Evaluating your answers..." />
+              <Loader text="Evaluating your answers…" />
           </div>
       );
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in space-y-4">
+    <div className="min-h-screen bg-base text-text-1">
+      {/* Top Exam Utility Bar */}
+      <header className="sticky top-0 z-30 border-b border-border bg-base/95 backdrop-blur-md">
+        <div className="max-w-4xl mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            {onExit && (
+              <Button variant="outline" size="sm" onClick={handleExitClick} aria-label="Exit exam">
+                <ArrowLeft className="size-3.5" aria-hidden="true" />
+                <span>Exit</span>
+              </Button>
+            )}
+            <span className="text-xs sm:text-sm font-medium text-text-2 truncate">
+              {config.title || 'Practice Exam'}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0">
+            <span className="text-xs font-mono tabular-nums text-text-2">
+              {currentQuestionIndex + 1}/{questions.length}
+            </span>
+            <div
+              className="px-2.5 py-1 border border-border bg-surface-1 text-sm sm:text-base font-mono font-semibold tabular-nums text-text-1"
+              role="timer"
+            >
+              {minutes.toString().padStart(2, '0')}:{seconds.toString().padStart(2, '0')}
+            </div>
+          </div>
+        </div>
+        <div className="w-full bg-surface-2 h-1">
+          <div
+            className="bg-primary h-1 transition-[width] duration-300 ease-ui"
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+      </header>
+
+      <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 animate-fade-in">
         {(config.proctoringEnabled || proctoringActive) && (
           <ProctorMonitor
             examSessionId={examSessionId}
@@ -143,63 +187,60 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
             onEnabledChange={setProctoringActive}
           />
         )}
-        <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
-            {/* Header */}
-            <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6 border-b border-border pb-4 transition-colors duration-200">
-                <div className="flex items-center gap-2.5 flex-wrap">
-                    <h2 className="text-lg sm:text-xl font-bold text-primary transition-colors duration-200">
-                        Q{currentQuestionIndex + 1}/{questions.length}
+
+        <div className="border border-border bg-surface-1 p-5 sm:p-8 text-text-1">
+            {/* Question Meta Header */}
+            <div className="flex flex-wrap items-center justify-between gap-3 mb-6 pb-4 border-b border-border">
+                <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="text-base sm:text-lg font-semibold font-mono tabular-nums text-text-1">
+                        Question {currentQuestionIndex + 1} of {questions.length}
                     </h2>
                     {isFillInGap && (
-                        <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-muted text-muted-foreground">
-                            [Fill in the Gap]
+                        <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-surface-2 text-text-2">
+                            Fill in the Gap
                         </span>
                     )}
                     {!config.proctoringEnabled && !proctoringActive && (
                         <button
                             type="button"
                             onClick={() => setProctoringActive(true)}
-                            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-muted/60 text-muted-foreground hover:text-foreground transition-colors"
+                            className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-surface-2 px-3 text-xs font-medium text-text-2 hover:border-foreground/40 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
                         >
-                            Proctoring Off · Turn on
+                            <ShieldOff className="size-3.5" aria-hidden="true" />
+                            <span>Proctoring Off · Turn on</span>
                         </button>
                     )}
                 </div>
-                <div className="text-xl sm:text-2xl font-mono font-semibold text-foreground transition-colors duration-200" role="timer">
-                    {minutes.toString().padStart(2, '0')}:{seconds.toString().padStart(2, '0')}
-                </div>
+                <QuestionPinButton key={currentQuestionIndex} question={currentQuestion} sourceTitle={config.title} />
             </div>
 
-            {/* Progress Bar */}
-            <div className="w-full bg-muted rounded-full h-2 sm:h-2.5 mb-6 transition-colors duration-200">
-                <div className="bg-primary h-2 sm:h-2.5 rounded-full transition-all duration-300 ease-ui" style={{ width: `${progress}%` }}></div>
-            </div>
-
-            {/* Question */}
-            <div className="mb-6 sm:mb-8 min-h-[80px] sm:min-h-[100px]">
-                <div className="flex flex-col gap-4">
-                    <p className="text-base sm:text-lg text-foreground leading-relaxed transition-colors duration-200">{currentQuestion.question}</p>
-                    <div className="flex justify-end">
-                        <QuestionPinButton key={currentQuestionIndex} question={currentQuestion} sourceTitle={config.title} />
-                    </div>
-                </div>
+            {/* Question Prompt */}
+            <div className="mb-6 sm:mb-8">
+                <p className="text-base sm:text-lg text-text-1 leading-relaxed text-pretty">
+                  {currentQuestion.question}
+                </p>
             </div>
 
             {/* Answer Area */}
-            <div className="space-y-3 sm:space-y-4">
+            <div className="space-y-3">
               {config.type === ExamType.OBJECTIVE && !isFillInGap && currentQuestion.options && (
                   currentQuestion.options.map((option, index) => (
-                      <label key={index} className="flex items-start sm:items-center p-3 sm:p-4 rounded-lg border border-border bg-card text-card-foreground cursor-pointer hover:bg-muted/50 has-[:checked]:bg-accent has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-colors duration-200">
-                          <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 flex-shrink-0 accent-primary text-primary border-input focus:ring-ring mt-1 transition-colors duration-200" />
-                          <span className="ml-3 text-sm sm:text-base text-card-foreground transition-colors duration-200">{option}</span>
+                      <label key={index} className="flex items-start sm:items-center p-3.5 sm:p-4 rounded-none border border-border bg-base/60 text-text-1 cursor-pointer hover:bg-surface-2 hover:border-foreground/40 has-[:checked]:bg-surface-2 has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-colors">
+                          <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 shrink-0 accent-primary border-border focus-visible:ring-2 focus-visible:ring-ring mt-0.5 sm:mt-0" />
+                          <span className="ml-3 text-sm sm:text-base text-text-1 leading-relaxed">{option}</span>
                       </label>
                   ))
               )}
               {isFillInGap && (
                   <div className="flex flex-col gap-2">
-                      <label htmlFor={`gap_${currentQuestionIndex}`} className="text-xs font-mono uppercase tracking-wider text-muted-foreground">
-                          Fill in the blank
-                      </label>
+                      <div className="flex items-center justify-between">
+                        <label htmlFor={`gap_${currentQuestionIndex}`} className="text-xs font-mono uppercase tracking-wider text-text-3">
+                            Fill in the blank
+                        </label>
+                        <span className="text-[11px] font-mono tabular-nums text-text-3">
+                            {userAnswers[currentQuestionIndex].length}/200
+                        </span>
+                      </div>
                       <input
                           id={`gap_${currentQuestionIndex}`}
                           type="text"
@@ -211,38 +252,38 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
                           data-gramm_editor="false"
                           data-enable-grammarly="false"
                           spellCheck={false}
-                          placeholder="Type the missing term or short phrase..."
-                          className="block w-full rounded-md border border-input bg-background py-2.5 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"
+                          placeholder="Type the missing term…"
+                          className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
                       />
-                      <span className="text-[11px] font-mono text-muted-foreground">
-                          Enter the missing word or concise phrase ({userAnswers[currentQuestionIndex].length}/200).
-                      </span>
                   </div>
               )}
               {config.type === ExamType.SHORT_ANSWER && (
-                  <input type="text" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
+                  <input type="text" aria-label="Your answer" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer…" className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
               )}
                {config.type === ExamType.ESSAY && (
-                  <textarea rows={6} value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your essay..." className="block w-full rounded-md border border-input bg-background py-2 px-3 text-sm sm:text-base text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-ring transition-colors duration-200"/>
+                  <textarea rows={6} aria-label="Your essay response" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Write your response…" className="block w-full rounded-none border border-border bg-base py-2.5 px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
               )}
             </div>
 
-            {/* Navigation */}
-            <div className="mt-8 flex flex-col-reverse sm:flex-row gap-3 sm:gap-4 sm:justify-between sm:items-center">
+            {/* Navigation Footer */}
+            <div className="mt-8 pt-5 border-t border-border flex flex-col-reverse sm:flex-row gap-3 sm:justify-between sm:items-center">
                 <Button variant="outline" onClick={handlePrev} disabled={currentQuestionIndex === 0} className="w-full sm:w-auto">
-                    ← Previous
+                    <ChevronLeft className="size-4" aria-hidden="true" />
+                    <span>Previous</span>
                 </Button>
                 {currentQuestionIndex === questions.length - 1 ? (
-                    <Button onClick={handleSubmit} className="w-full sm:w-auto bg-success text-success-foreground hover:bg-success/90">
-                        Submit Exam
+                    <Button onClick={handleSubmit} className="w-full sm:w-auto bg-success border-success text-success-foreground hover:bg-success/90">
+                        <span>Submit Exam</span>
                     </Button>
                 ) : (
                     <Button onClick={handleNext} className="w-full sm:w-auto">
-                        Next →
+                        <span>Next</span>
+                        <ChevronRight className="size-4" aria-hidden="true" />
                     </Button>
                 )}
             </div>
-        </div></ShaderBackground>
+        </div>
+      </div>
     </div>
   );
 };

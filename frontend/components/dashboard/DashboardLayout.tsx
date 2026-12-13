@@ -116,15 +116,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       {/* Main Content Pane */}
       <div className="flex-1 flex flex-col h-full min-w-0 overflow-hidden bg-base">
         {/* Mobile Top Header */}
-        <header className="flex md:hidden items-center justify-between px-4 py-3 border-b border-border bg-surface-1 shrink-0">
+        <header className="flex md:hidden items-center justify-between px-4 h-14 border-b border-border bg-surface-1 shrink-0">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
-              className="p-1.5 text-text-2 hover:text-text-1 hover:bg-surface-2 border border-border transition-colors"
+              className="inline-flex size-9 items-center justify-center rounded-none text-text-2 hover:text-text-1 hover:bg-surface-2 hover:border-foreground/40 border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
               aria-label="Open navigation menu"
             >
-              <Menu className="size-5" />
+              <Menu className="size-5" aria-hidden="true" />
             </button>
 
             <div className="flex items-center gap-2">
@@ -141,9 +141,10 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           <button
             type="button"
             onClick={onOpenProfileSettings}
-            className="flex items-center gap-2 p-1 border border-border bg-surface-2"
+            aria-label="Open account settings"
+            className="inline-flex size-9 items-center justify-center rounded-none border border-border bg-surface-2 hover:border-foreground/40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
           >
-            <img src={avatarUrl} alt={userName} className="size-7 bg-surface-3" />
+            <img src={avatarUrl} alt={userName} width={28} height={28} className="size-7 bg-surface-3" />
           </button>
         </header>
 

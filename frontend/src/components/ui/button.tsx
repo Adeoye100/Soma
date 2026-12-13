@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-none text-xs font-semibold uppercase tracking-[0.12em] font-sans transition-[color,background-color,border-color,box-shadow,transform] duration-200 ease-ui active:scale-[0.98] motion-reduce:transform-none [@media(pointer:coarse)]:min-h-11 disabled:pointer-events-none disabled:opacity-40 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-3.5 shrink-0 [&_svg]:shrink-0 outline-none border focus-visible:border-white focus-visible:ring-1 focus-visible:ring-white",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-none text-sm font-medium font-sans transition-[color,background-color,border-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none touch-manipulation [@media(pointer:coarse)]:min-h-10 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   {
     variants: {
       variant: {
@@ -15,19 +15,19 @@ const buttonVariants = cva(
         destructive:
           "bg-destructive text-destructive-foreground border-destructive hover:bg-destructive/90",
         outline:
-          "border-border bg-background text-foreground hover:border-foreground hover:bg-accent hover:text-accent-foreground",
+          "border-border bg-surface-1 text-text-1 hover:border-foreground/50 hover:bg-surface-2",
         secondary:
-          "bg-secondary text-secondary-foreground border-secondary hover:bg-secondary/80",
+          "bg-surface-2 text-text-1 border-border hover:bg-surface-3 hover:border-foreground/40",
         ghost:
-          "border-transparent text-foreground/80 hover:text-foreground hover:bg-accent hover:border-border",
+          "border-transparent text-text-2 hover:text-text-1 hover:bg-surface-2 hover:border-border",
         link: "border-transparent text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-9 px-4 py-2 has-[>svg]:px-3",
-        sm: "h-8 px-3 py-1.5 has-[>svg]:px-2.5 text-[11px]",
-        lg: "h-11 px-6 py-2.5 has-[>svg]:px-4 text-xs tracking-[0.14em]",
+        default: "h-9 px-4 text-xs sm:text-sm has-[>svg]:px-3.5",
+        sm: "h-8 px-3 text-xs has-[>svg]:px-2.5 [&_svg:not([class*='size-'])]:size-3.5",
+        lg: "h-10 px-5 text-sm has-[>svg]:px-4",
         icon: "size-9 p-0",
-        "icon-sm": "size-8 p-0",
+        "icon-sm": "size-8 p-0 [&_svg:not([class*='size-'])]:size-3.5",
         "icon-lg": "size-10 p-0",
       },
     },

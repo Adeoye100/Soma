@@ -78,7 +78,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside
-      className={`relative h-full flex flex-col justify-between bg-surface-1/95 border-r border-border transition-all duration-300 ease-spring select-none ${
+      className={`relative h-full flex flex-col justify-between bg-surface-1/95 border-r border-border transition-[width] duration-300 ease-spring select-none ${
         collapsed ? 'w-20' : 'w-64'
       }`}
       aria-label="Dashboard navigation"
@@ -107,14 +107,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onToggleCollapse}
-            className="p-1.5 rounded-none text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
+            className="inline-flex size-8 items-center justify-center rounded-none text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
             title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? (
-              <ChevronRight className="size-4" />
+              <ChevronRight className="size-4" aria-hidden="true" />
             ) : (
-              <ChevronLeft className="size-4" />
+              <ChevronLeft className="size-4" aria-hidden="true" />
             )}
           </button>
         </div>
@@ -140,7 +140,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectView(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none border ${
+                  className={`w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
                       ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
@@ -196,7 +196,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectView(item.id)}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium transition-all duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none border ${
+                  className={`w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
                       ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
@@ -230,21 +230,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <button
             type="button"
             onClick={onOpenInfoModal}
-            className="p-2 text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
+            className="inline-flex size-8 items-center justify-center text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
             title="Help & FAQ"
             aria-label="Help & FAQ"
           >
-            <HelpCircle className="size-4" />
+            <HelpCircle className="size-4" aria-hidden="true" />
           </button>
 
           <button
             type="button"
             onClick={onLogout}
-            className="p-2 text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white"
+            className="inline-flex size-8 items-center justify-center text-text-2 hover:text-text-1 hover:bg-surface-2 border border-transparent hover:border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
             title="Log out"
             aria-label="Log out"
           >
-            <LogOut className="size-4" />
+            <LogOut className="size-4" aria-hidden="true" />
           </button>
         </div>
 
@@ -252,7 +252,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         <button
           type="button"
           onClick={onOpenProfileSettings}
-          className={`flex items-center gap-3 p-2 text-left bg-surface-2/40 hover:bg-surface-2 border border-border transition-all duration-150 rounded-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white ${
+          className={`flex items-center gap-3 p-2 text-left bg-surface-2/40 hover:bg-surface-2 border border-border transition-colors duration-150 rounded-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
             collapsed ? 'justify-center px-0' : ''
           }`}
           title="Account settings"

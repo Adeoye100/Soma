@@ -157,13 +157,14 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
         </div>
 
         {/* Tab Toggle Buttons */}
-        <div className="flex items-center gap-1 p-1 bg-surface-2 border border-border">
+        <div className="flex items-center gap-1 p-1 bg-surface-2 border border-border" role="group" aria-label="Archive sections">
           <button
             type="button"
+            aria-pressed={activeTab === 'exams'}
             onClick={() => setActiveTab('exams')}
-            className={`px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
               activeTab === 'exams'
-                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                ? 'bg-primary text-primary-foreground font-semibold'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
@@ -171,10 +172,11 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
           </button>
           <button
             type="button"
+            aria-pressed={activeTab === 'files'}
             onClick={() => setActiveTab('files')}
-            className={`px-3 py-1.5 text-xs font-medium transition-all ${
+            className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
               activeTab === 'files'
-                ? 'bg-primary text-primary-foreground font-semibold shadow-sm'
+                ? 'bg-primary text-primary-foreground font-semibold'
                 : 'text-text-2 hover:text-text-1'
             }`}
           >
@@ -186,17 +188,18 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
       {/* Search and Action Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-text-3" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-text-3" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
+            aria-label={activeTab === 'exams' ? 'Search exam history' : 'Search uploaded materials'}
             placeholder={
               activeTab === 'exams'
-                ? 'Search exam history by date or feedback...'
-                : 'Search uploaded materials by filename or keyword...'
+                ? 'Search exams…'
+                : 'Search files…'
             }
-            className="w-full pl-9 pr-4 py-2 bg-surface-1 border border-border text-sm text-text-1 placeholder:text-text-3 focus:outline-none focus:border-white"
+            className="h-9 w-full rounded-none pl-9 pr-4 bg-surface-1 border border-border text-sm text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
 
@@ -204,9 +207,9 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
           <button
             type="button"
             onClick={onClearHistory}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 bg-surface-1 hover:bg-surface-2 border border-border text-xs text-text-2 hover:text-red-400 transition-colors"
+            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-none px-3.5 bg-surface-1 hover:bg-surface-2 hover:border-red-500/50 border border-border text-xs font-medium text-text-2 hover:text-red-400 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
           >
-            <Trash2 className="size-3.5" />
+            <Trash2 className="size-3.5" aria-hidden="true" />
             <span>Clear History</span>
           </button>
         )}
@@ -216,17 +219,17 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
       {activeTab === 'exams' && (
         <div className="flex flex-col gap-3">
           {filteredExams.length === 0 ? (
-            <div className="p-12 text-center bg-surface-1 border border-border flex flex-col items-center justify-center gap-3">
-              <FolderArchive className="size-8 text-text-3" />
+            <div className="p-10 text-center bg-surface-1 border border-border flex flex-col items-center justify-center gap-3">
+              <FolderArchive className="size-7 text-text-3" aria-hidden="true" />
               <p className="text-sm text-text-2">
-                No past exam sessions found. Complete your first assessment in the Studio.
+                No past exams yet. Start one in New Exam.
               </p>
               <button
                 type="button"
                 onClick={() => onStartNewExam()}
-                className="mt-2 px-4 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
+                className="mt-1 inline-flex h-9 items-center rounded-none border border-primary bg-primary px-4 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
               >
-                Go to Studio
+                New Exam
               </button>
             </div>
           ) : (
@@ -235,16 +238,17 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
               const durationMins = Math.floor(exam.timeTaken / 60);
               const durationSecs = exam.timeTaken % 60;
               const isMastered = exam.score >= 80;
+              const examLabel = exam.config?.title?.trim() || `Exam #${filteredExams.length - idx}`;
 
               return (
                 <div
                   key={idx}
-                  className="p-4 sm:p-5 bg-surface-1 border border-border hover:border-white/40 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                  className="p-4 sm:p-5 bg-surface-1 border border-border hover:border-foreground/40 transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
                 >
                   <div className="flex flex-col gap-1.5 min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-mono text-text-3 flex items-center gap-1">
-                        <Calendar className="size-3" />
+                        <Calendar className="size-3" aria-hidden="true" />
                         {formattedDate}
                       </span>
                       <span
@@ -258,7 +262,7 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       </span>
                       {exam.proctoringSummary && (
                         <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 border border-border bg-surface-2 ${
+                          className={`inline-flex items-center gap-1 text-[10px] font-mono tabular-nums px-2 py-0.5 border border-border bg-surface-2 ${
                             exam.proctoringSummary.flagged
                               ? 'border-l-2 border-l-red-500 text-text-1'
                               : 'border-l-2 border-l-emerald-500 text-text-2'
@@ -277,29 +281,23 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       )}
                     </div>
 
-                    <h4 className="text-base font-semibold text-text-1">
-                      Session Assessment #{filteredExams.length - idx}
+                    <h4 className="text-base font-semibold text-text-1 truncate">
+                      {examLabel}
                     </h4>
 
-                    <div className="flex items-center gap-4 text-xs font-mono text-text-2">
-                      <span>Questions: {exam.totalQuestions}</span>
-                      <span>·</span>
+                    <div className="flex items-center gap-3 text-xs font-mono tabular-nums text-text-2">
+                      <span>{exam.totalQuestions} Qs</span>
+                      <span aria-hidden="true">·</span>
                       <span>
-                        Time: {durationMins > 0 ? `${durationMins}m ` : ''}{durationSecs}s
+                        {durationMins > 0 ? `${durationMins}m ` : ''}{durationSecs}s
                       </span>
                     </div>
-
-                    {exam.feedback && (
-                      <p className="text-xs text-text-2 line-clamp-1 italic mt-1">
-                        "{exam.feedback}"
-                      </p>
-                    )}
                   </div>
 
                   <div className="flex items-center gap-4 shrink-0 w-full sm:w-auto justify-between sm:justify-end">
                     <div className="flex flex-col items-end">
-                      <span className="text-2xl font-bold font-mono text-text-1">
-                        {exam.score}%
+                      <span className="text-2xl font-bold font-mono tabular-nums text-text-1">
+                        {Math.round(exam.score)}%
                       </span>
                       <span className="text-[10px] font-mono text-text-3">Accuracy</span>
                     </div>
@@ -307,10 +305,10 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                     <button
                       type="button"
                       onClick={() => onViewResult(exam)}
-                      className="flex items-center gap-1.5 px-3 py-2 bg-surface-2 hover:bg-surface-3 text-text-1 border border-border hover:border-white text-xs font-medium transition-all"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-none px-3.5 bg-surface-2 hover:bg-surface-3 text-text-1 border border-border hover:border-foreground/50 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
                     >
                       <span>Review</span>
-                      <ArrowRight className="size-3.5" />
+                      <ArrowRight className="size-3.5" aria-hidden="true" />
                     </button>
                   </div>
                 </div>
@@ -325,26 +323,26 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
         <div className="flex flex-col gap-3">
           {deleteNotice && (
             <div className="p-3 bg-amber-950/40 border border-amber-700 text-amber-200 text-xs flex items-center gap-2" role="status">
-              <AlertCircle className="size-4 shrink-0 text-amber-400" />
+              <AlertCircle className="size-4 shrink-0 text-amber-400" aria-hidden="true" />
               <span>{deleteNotice}</span>
             </div>
           )}
           {filteredFiles.length === 0 ? (
-            <div className="p-12 text-center bg-surface-1 border border-border flex flex-col items-center justify-center gap-3">
-              <FileText className="size-8 text-text-3" />
+            <div className="p-10 text-center bg-surface-1 border border-border flex flex-col items-center justify-center gap-3">
+              <FileText className="size-7 text-text-3" aria-hidden="true" />
               <p className="text-sm text-text-2">
-                No uploaded study materials found. Attach files in the Studio to archive them here.
+                No uploaded files yet. Attach notes in New Exam to save them here.
               </p>
             </div>
           ) : (
             filteredFiles.map((file) => (
               <div
                 key={file.id}
-                className="p-4 sm:p-5 bg-surface-1 border border-border hover:border-white/40 transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
+                className="p-4 sm:p-5 bg-surface-1 border border-border hover:border-foreground/40 transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
               >
                 <div className="flex items-start gap-3 min-w-0 flex-1">
-                  <div className="size-10 bg-surface-2 border border-border flex items-center justify-center shrink-0 text-text-1">
-                    <FileText className="size-5" />
+                  <div className="size-9 bg-surface-2 border border-border flex items-center justify-center shrink-0 text-text-1">
+                    <FileText className="size-4" aria-hidden="true" />
                   </div>
 
                   <div className="flex flex-col gap-1 min-w-0 flex-1">
@@ -357,25 +355,25 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       </span>
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-text-3">
+                    <div className="flex flex-wrap items-center gap-2.5 text-xs font-mono tabular-nums text-text-3">
                       <span>{formatFileSize(file.size)}</span>
-                      <span>·</span>
-                      <span>Uploaded {formatDateTime(file.uploadedAt)}</span>
+                      <span aria-hidden="true">·</span>
+                      <span>{formatDateTime(file.uploadedAt)}</span>
                       {file.storedInBrowser && (
                         <>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           <span>[Browser]</span>
                         </>
                       )}
                       {typeof file.compressedBytes === 'number' && file.compressedBytes > 0 && (
                         <>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           <span>[Synced {formatFileSize(file.compressedBytes)}]</span>
                         </>
                       )}
                     </div>
 
-                    <p className="text-xs text-text-2 line-clamp-2 mt-1">
+                    <p className="text-xs text-text-2 line-clamp-1 mt-0.5">
                       {file.contentSnippet}
                     </p>
                   </div>
@@ -385,21 +383,21 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                   <button
                     type="button"
                     onClick={() => handleLaunchFromFile(file)}
-                    className="flex items-center gap-1.5 px-3 py-2 bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition-all"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-none border border-primary bg-primary px-3.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
                     title="Generate personalized exam from this file"
                   >
-                    <Sparkles className="size-3.5" />
+                    <Sparkles className="size-3.5" aria-hidden="true" />
                     <span>Generate Exam</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleDeleteFile(file)}
-                    className="p-2 text-text-3 hover:text-red-400 hover:bg-surface-2 border border-border transition-colors"
+                    className="inline-flex size-9 items-center justify-center rounded-none text-text-3 hover:text-red-400 hover:bg-surface-2 hover:border-red-500/50 border border-border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
                     title="Delete file"
                     aria-label="Delete file"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 className="size-4" aria-hidden="true" />
                   </button>
                 </div>
               </div>

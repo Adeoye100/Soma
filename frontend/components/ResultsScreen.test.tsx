@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import ResultsScreen from './ResultsScreen';
 import { Difficulty, ExamResult, ExamType, TimeIntensity } from '../types';
 
@@ -116,5 +116,56 @@ describe('ResultsScreen green/red cards and verified reference links', () => {
 
     const mergeSortLink = screen.getByRole('link', { name: /Merge sort/i });
     expect(mergeSortLink).toHaveAttribute('href', 'https://en.wikipedia.org/wiki/Merge_sort');
+  });
+
+  it('provides sticky post-exam navigation and filters reviewed questions by Missed/Correct', () => {
+    const onNavigate = vi.fn();
+    const result: ExamResult = {
+      examId: 'exam-nav-1',
+      score: 50,
+      totalQuestions: 2,
+      timeTaken: 90,
+      config: {
+        title: 'Algorithms Review',
+        topics: 'Sorting',
+        type: ExamType.OBJECTIVE,
+        difficulty: Difficulty.INTERMEDIATE,
+        intensity: TimeIntensity.MODERATE,
+        numQuestions: 2,
+      },
+      questions: [
+        { id: 'q1', question: 'Q1 correct question', correctAnswer: 'A', topic: 'Sorting' },
+        { id: 'q2', question: 'Q2 missed question', correctAnswer: 'B', topic: 'Sorting' },
+      ],
+      userAnswers: ['A', 'C'],
+      evaluations: [
+        { score: 10, isCorrect: true, topic: 'Sorting', correctAnswer: 'A', feedback: 'Good.' },
+        { score: 0, isCorrect: false, topic: 'Sorting', correctAnswer: 'B', feedback: 'Review B.' },
+      ],
+    };
+
+    render(
+      <ResultsScreen
+        result={result}
+        onRestart={vi.fn()}
+        onNavigate={onNavigate}
+        returnView="history"
+      />
+    );
+
+    expect(screen.getByTestId('results-back-button')).toHaveTextContent('Back to History');
+    fireEvent.click(screen.getByTestId('results-back-button'));
+    expect(onNavigate).toHaveBeenCalledWith('history', expect.objectContaining({ examId: 'exam-nav-1' }));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Analytics' }));
+    expect(onNavigate).toHaveBeenCalledWith('analytics', expect.objectContaining({ examId: 'exam-nav-1' }));
+
+    fireEvent.click(screen.getByRole('tab', { name: /Missed \(1\)/i }));
+    expect(screen.queryByTestId('result-card-0')).not.toBeInTheDocument();
+    expect(screen.getByTestId('result-card-1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /Correct \(1\)/i }));
+    expect(screen.getByTestId('result-card-0')).toBeInTheDocument();
+    expect(screen.queryByTestId('result-card-1')).not.toBeInTheDocument();
   });
 });

@@ -118,7 +118,7 @@ const VaultCard: React.FC<VaultCardProps> = ({
           onClick={() => onUnpin(id)}
           aria-label="Unpin question"
           title="Remove from Knowledge Vault"
-          className="absolute top-4 right-4 z-10 p-1 text-text-2 hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+          className="absolute top-3.5 right-3.5 z-10 inline-flex size-8 items-center justify-center rounded-none border border-transparent text-text-2 hover:border-border hover:bg-surface-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
         >
           <X className="size-3.5" aria-hidden="true" />
         </button>
@@ -203,10 +203,11 @@ export const Page4Library: React.FC<Page4LibraryProps> = ({ userId }) => {
               key={cat}
               type="button"
               onClick={() => setSelectedCategory(cat)}
-              className={`px-3 py-1.5 text-xs transition-all ${
+              aria-pressed={selectedCategory === cat}
+              className={`inline-flex h-8 items-center rounded-none border px-3 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation ${
                 selectedCategory === cat
-                  ? 'bg-primary text-primary-foreground font-semibold'
-                  : 'bg-surface-1 text-text-2 border border-border hover:border-foreground/40'
+                  ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                  : 'bg-surface-1 text-text-2 border-border hover:border-foreground/40 hover:text-text-1'
               }`}
             >
               {cat}
@@ -216,13 +217,14 @@ export const Page4Library: React.FC<Page4LibraryProps> = ({ userId }) => {
 
         {/* Search */}
         <div className="relative min-w-[220px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-text-3" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 size-3.5 text-text-3" aria-hidden="true" />
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="Search concepts..."
-            className="w-full pl-8 pr-3 py-1.5 bg-surface-1 border border-border text-xs text-text-1 placeholder:text-text-3 focus:outline-none focus:border-foreground"
+            aria-label="Search concepts"
+            placeholder="Search concepts…"
+            className="h-9 w-full rounded-none pl-8 pr-3 bg-surface-1 border border-border text-xs text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           />
         </div>
       </div>

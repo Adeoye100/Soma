@@ -340,7 +340,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
       data-testid="proctor-monitor"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider">
+        <div className="flex items-center gap-2 text-xs font-mono">
           {status === 'paused' ? (
             <ShieldOff className="size-4 text-text-3" aria-hidden="true" />
           ) : status === 'normal' ? (
@@ -354,7 +354,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
           <span className="font-semibold text-text-1">
             {enabled ? 'Proctoring Active' : 'Proctoring Off'}
           </span>
-          <span className="text-text-3">Integrity {summary.integrityScore}%</span>
+          <span className="text-text-3 tabular-nums">Integrity {summary.integrityScore}%</span>
         </div>
 
         <div className="flex items-center gap-2">
@@ -362,7 +362,8 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
             <button
               type="button"
               onClick={handleRequestFullscreen}
-              className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium border border-border bg-surface-2 text-text-2 hover:text-text-1 hover:bg-surface-3 transition-colors rounded-none"
+              className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-surface-2 px-3 text-xs font-medium text-text-2 transition-colors hover:border-foreground/40 hover:bg-surface-3 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
+              aria-label="Enter fullscreen exam mode"
               title="Enter fullscreen exam mode"
             >
               <Maximize2 className="size-3.5" aria-hidden="true" />
@@ -372,7 +373,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
           <button
             type="button"
             onClick={() => void handleToggleEnabled()}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium border border-border bg-surface-2 text-text-1 hover:bg-surface-3 transition-colors rounded-none"
+            className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-surface-2 px-3 text-xs font-medium text-text-1 transition-colors hover:border-foreground/40 hover:bg-surface-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring touch-manipulation"
           >
             {enabled ? (
               <>
@@ -405,8 +406,8 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
           <p className="text-xs text-text-1 font-medium truncate">{statusMessage}</p>
           <p className="text-[11px] text-text-3 mt-0.5">
             {enabled
-              ? 'All face checks run locally in your browser. No camera images are uploaded.'
-              : 'Camera stopped. Turn proctoring back on anytime to resume integrity tracking.'}
+              ? 'Local browser check · No photos uploaded.'
+              : 'Camera stopped. Turn back on anytime.'}
           </p>
           {cameraError && enabled && (
             <p className="text-[11px] text-amber-500 mt-1">{cameraError}</p>

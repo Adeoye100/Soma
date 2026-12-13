@@ -32,6 +32,7 @@ import resultRouter      from '@/routes/result';
 import leaderboardRouter from '@/routes/leaderboard';
 import userRouter        from '@/routes/user';
 import documentsRouter   from '@/routes/documents-free';
+import proctoringRouter  from '@/routes/proctoring';
 import healthRouter      from '@/routes/health';
 
 // ── App ───────────────────────────────────────────────────────────────────────
@@ -119,44 +120,6 @@ app.get('/health', (_req: Request, res: Response) =>
 
 app.use('/api/health', healthRouter);
 
-// ── Proctoring — violation logging (no Python dependency) ─────────────────────
-// D5 fix: frontend ProctorMonitor.tsx POSTs violations here; they are
-// persisted to exam_sessions via Supabase. Thin handler — no deep module needed.
-
-app.post(
-  '/api/proctoring/log-violation',
-  authMiddleware,
-  express.json(),
-  asyncHandler(async (req: Request, res: Response) => {
-    const { examSessionId, violations, face_count, integrity_score } = req.body;
-    if (!examSessionId) {
-      return res.status(400).json({ error: 'examSessionId is required' });
-    }
-    // Fire-and-forget write to Supabase via service-role client
-    // (a full proctoring seam is Candidate C6 for the next iteration).
-    const { createClient: mkClient } = await import('@supabase/supabase-js');
-    const { config } = await import('@/config');
-    const db = mkClient(config.supabaseUrl, config.supabaseServiceKey || config.supabaseAnonKey, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-
-    const { error } = await db.from('proctoring_violations').insert({
-      exam_session_id: examSessionId,
-      violations:      violations ?? [],
-      face_count:      face_count ?? 0,
-      integrity_score: integrity_score ?? 100,
-      logged_at:       new Date().toISOString(),
-    });
-
-    if (error) {
-      // Non-critical: log but don't block the learner
-      logger.warn('[proctoring] Failed to log violation', { examSessionId, error: error.message });
-    }
-
-    return res.json({ logged: true });
-  })
-);
-
 // ── API routes ────────────────────────────────────────────────────────────────
 
 // Authentication is handled exclusively by Clerk. Legacy auth endpoint unmounted.
@@ -166,6 +129,7 @@ app.use('/api/result',      authMiddleware, resultRouter);
 app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/user',        authMiddleware, userRouter);
 app.use('/api/documents',   documentsRouter);   // authMiddleware applied per-route inside
+app.use('/api/proctoring',  authMiddleware, proctoringRouter);
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 
@@ -227,11 +191,6 @@ function start(): void {
   process.on('SIGINT',  () => shutdown('SIGINT'));
   process.on('uncaughtException',  err  => { logger.error('Uncaught exception', err);  process.exit(1); });
   process.on('unhandledRejection', reason => { logger.error('Unhandled rejection', { reason }); });
-}
-
-// Helper used by the proctoring handler above
-function asyncHandler(fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) {
-  return (req: Request, res: Response, next: NextFunction) => fn(req, res, next).catch(next);
 }
 
 start();

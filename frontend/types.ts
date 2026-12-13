@@ -1,4 +1,6 @@
 
+import type { ProctoringSessionSummary } from './services/proctorApi';
+
 export enum ExamType {
   OBJECTIVE = 'Objective',
   SHORT_ANSWER = 'Short Answer',
@@ -26,6 +28,8 @@ export interface ExamConfig {
   difficulty: Difficulty;
   intensity: TimeIntensity;
   numQuestions: number;
+  proctoringEnabled?: boolean;
+  enrolledDescriptor?: number[] | null;
 }
 
 export interface Material {
@@ -78,6 +82,7 @@ export interface ExamResult {
   score: number;
   totalQuestions: number;
   date?: string;
+  proctoringSummary?: ProctoringSessionSummary;
 }
 
 export interface WeeklyPerformance {

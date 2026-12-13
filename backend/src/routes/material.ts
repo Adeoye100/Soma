@@ -1,7 +1,11 @@
 import { Router, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { AuthenticatedRequest } from '@/middleware/auth';
-import { materialValidation } from '@/middleware/requestValidator';
+import {
+  clampPagination,
+  materialValidation,
+  paginationValidation,
+} from '@/middleware/requestValidator';
 import { MaterialService } from '@/services/supabaseService';
 import { encodeInlineCompressed, decodeInlineCompressed } from '@/services/materialReplicaService';
 import { logger } from '@/shared/utils/logger';
@@ -82,12 +86,11 @@ router.post('/', materialValidation.uploadMaterial, asyncHandler(async (req: Aut
  * @desc    Get user's materials
  * @access  Private
  */
-router.get('/', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+router.get('/', paginationValidation, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const userId = requireUserId(req, res);
   if (!userId) return;
 
-  const page = parseInt(req.query.page as string) || 1;
-  const limit = parseInt(req.query.limit as string) || 10;
+  const { page, limit } = clampPagination(req.query.page, req.query.limit);
 
   try {
     const { data: materials, total } = await MaterialService.findByUserId(userId, page, limit);

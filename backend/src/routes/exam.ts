@@ -18,7 +18,12 @@ import path from 'path';
 import { body, query } from 'express-validator';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
-import { checkValidationResult, examValidation } from '@/middleware/requestValidator';
+import {
+  checkValidationResult,
+  clampPagination,
+  examValidation,
+  paginationValidation,
+} from '@/middleware/requestValidator';
 import { examGenerationValidation, answerSubmissionValidation } from '@/middleware/requestValidation';
 import { aiGenerationThrottler } from '@/middleware/requestThrottling';
 import { ExamOrchestrator } from '@/modules/exam-orchestrator';
@@ -475,12 +480,12 @@ router.get(
 router.get(
   '/',
   authMiddleware,
+  paginationValidation,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const token = requireToken(req, res);
     if (!token) return;
     const userId = req.user!.id;
-    const page = parseInt(req.query.page as string) || 1;
-    const limit = parseInt(req.query.limit as string) || 10;
+    const { page, limit } = clampPagination(req.query.page, req.query.limit);
 
     try {
       const { data: exams, total } = await makeOrchestrator(token).getUserExams(userId, page, limit);
@@ -579,9 +584,48 @@ router.post(
 
 // ── POST /api/exam/:id/complete ───────────────────────────────────────────────
 
+export const MAX_COMPLETE_ANSWER_CHARS = 4000;
+
+export function validateCompleteExamAnswers(
+  answers: Array<{ questionId: string; answer: string }>,
+  storedQuestions: Array<{ id: string; question_text: string; options: string[]; correct_answer: string; topic?: string; points?: number }>
+): { ok: true; pairs: Array<{ question: (typeof storedQuestions)[number]; answer: string }> } | { ok: false; error: string } {
+  if (!Array.isArray(answers) || answers.length === 0) {
+    return { ok: false, error: 'At least one answer is required.' };
+  }
+  if (answers.length > storedQuestions.length) {
+    return {
+      ok: false,
+      error: `Too many answers submitted (${answers.length}) for an exam with ${storedQuestions.length} question(s).`,
+    };
+  }
+
+  const qMap = new Map(storedQuestions.map((q) => [q.id, q]));
+  const seenIds = new Set<string>();
+  const pairs: Array<{ question: (typeof storedQuestions)[number]; answer: string }> = [];
+
+  for (const ua of answers) {
+    const qid = typeof ua?.questionId === 'string' ? ua.questionId.trim() : '';
+    if (!qid || !qMap.has(qid)) {
+      return { ok: false, error: `Unknown questionId in answers: ${qid || '(empty)'}` };
+    }
+    if (seenIds.has(qid)) {
+      return { ok: false, error: `Duplicate questionId in answers: ${qid}` };
+    }
+    if (typeof ua?.answer !== 'string' || ua.answer.trim().length === 0 || ua.answer.length > MAX_COMPLETE_ANSWER_CHARS) {
+      return { ok: false, error: `Each answer must be between 1 and ${MAX_COMPLETE_ANSWER_CHARS} characters.` };
+    }
+    seenIds.add(qid);
+    pairs.push({ question: qMap.get(qid)!, answer: ua.answer.trim() });
+  }
+
+  return { ok: true, pairs };
+}
+
 router.post(
   '/:id/complete',
   authMiddleware,
+  aiGenerationThrottler,
   examValidation.completeExam,
   asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
     const token = requireToken(req, res);
@@ -594,24 +638,47 @@ router.post(
       const result = await orchestrator.getExam(req.params.id, userId);
       if (!result) return res.status(404).json({ error: 'Exam not found' });
 
-      const qMap = new Map(result.questions.map(q => [q.id, q]));
+      // SEC-001: Reject over-limit, duplicate, unknown, or oversized answers before any AI call
+      const checked = validateCompleteExamAnswers(answers, result.questions);
+      if (!checked.ok) {
+        return res.status(400).json({ error: checked.error });
+      }
+
       const evaluations: any[] = [];
       let totalScore = 0;
+      let totalMaxPoints = 0;
       let correctAnswers = 0;
 
-      for (const ua of answers) {
-        const q = qMap.get(ua.questionId);
-        if (!q) continue;
-        const ev = await orchestrator.evaluateSingle(q.question_text, ua.answer, q.options, q.correct_answer, q.topic ?? 'General');
-        evaluations.push({ questionId: ua.questionId, ...ev });
-        totalScore += ev.score;
+      for (const { question: q, answer } of checked.pairs) {
+        const ev = await orchestrator.evaluateSingle(
+          q.question_text,
+          answer,
+          q.options,
+          q.correct_answer,
+          q.topic ?? 'General'
+        );
+        const maxPoints = typeof q.points === 'number' && q.points > 0 ? q.points : 10;
+        const clampedScore = Math.max(0, Math.min(maxPoints, Number(ev.score) || 0));
+        evaluations.push({ questionId: q.id, ...ev, score: clampedScore });
+        totalScore += clampedScore;
+        totalMaxPoints += maxPoints;
         if (ev.isCorrect) correctAnswers++;
       }
 
-      const finalScore = Math.round((totalScore / (answers.length * 10)) * 100);
-      const percentage = Math.round((correctAnswers / answers.length) * 100);
+      const validatedCount = checked.pairs.length;
+      const finalScore = totalMaxPoints > 0 ? Math.round((totalScore / totalMaxPoints) * 100) : 0;
+      const percentage = validatedCount > 0 ? Math.round((correctAnswers / validatedCount) * 100) : 0;
       logger.info(`[exam/complete] Exam ${req.params.id} score ${finalScore}%`);
-      return res.json({ message: 'Exam completed successfully', results: { score: finalScore, percentage, totalQuestions: answers.length, correctAnswers, evaluations } });
+      return res.json({
+        message: 'Exam completed successfully',
+        results: {
+          score: finalScore,
+          percentage,
+          totalQuestions: validatedCount,
+          correctAnswers,
+          evaluations,
+        },
+      });
     } catch (error: any) {
       logger.error('[exam/complete]', { message: error?.message, stack: error?.stack });
       return res.status(500).json({

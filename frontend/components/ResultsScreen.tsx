@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { ExamResult } from '../types';
-import { CheckCircle2, XCircle, Download, RotateCw, ExternalLink, BookOpen } from 'lucide-react';
+import { CheckCircle2, XCircle, Download, RotateCw, ExternalLink, BookOpen, ShieldCheck, ShieldAlert } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
@@ -150,6 +150,57 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                             <p className="text-xl sm:text-2xl font-bold text-foreground capitalize transition-colors duration-200">{config.type}</p>
                         </div>
                     </div>
+
+                    {/* Proctoring Integrity Summary (shown only for proctored exams) */}
+                    {result.proctoringSummary && (
+                      <div
+                        data-testid="exam-integrity-summary"
+                        className={`mb-8 p-4 sm:p-5 bg-card/80 border border-border border-l-4 ${
+                          result.proctoringSummary.flagged
+                            ? 'border-l-red-500'
+                            : result.proctoringSummary.integrityScore < 90
+                              ? 'border-l-amber-500'
+                              : 'border-l-emerald-500'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
+                          <div className="flex items-center gap-2">
+                            {result.proctoringSummary.flagged ? (
+                              <ShieldAlert className="size-4 text-red-500" aria-hidden="true" />
+                            ) : (
+                              <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />
+                            )}
+                            <h3 className="text-sm font-semibold text-foreground">
+                              Exam Integrity Summary
+                            </h3>
+                            <span className="text-xs font-mono text-muted-foreground">
+                              {result.proctoringSummary.flagged ? '[Flagged]' : '[Verified]'}
+                            </span>
+                          </div>
+                          <span className="text-sm font-mono font-semibold text-foreground">
+                            {result.proctoringSummary.integrityScore}% Integrity · {result.proctoringSummary.totalViolations}{' '}
+                            {result.proctoringSummary.totalViolations === 1 ? 'event' : 'events'}
+                          </span>
+                        </div>
+
+                        {result.proctoringSummary.violations.length > 0 ? (
+                          <ul className="mt-3 space-y-1.5 text-xs text-muted-foreground border-t border-border pt-3">
+                            {result.proctoringSummary.violations.slice(0, 6).map((item) => (
+                              <li key={item.id} className="flex items-center justify-between gap-2">
+                                <span>{item.reason}</span>
+                                <span className="font-mono text-[11px] uppercase shrink-0">
+                                  [{item.violationType}]
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">
+                            No integrity violations recorded during this sitting.
+                          </p>
+                        )}
+                      </div>
+                    )}
 
                     {/* Topic Performance */}
                     <div className="mb-8">

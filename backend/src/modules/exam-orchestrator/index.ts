@@ -28,6 +28,7 @@ import {
   Page,
 } from '@/seams/soma-store';
 import { detectPromptInjection, isFillInGapExactMatch } from '@/services/geminiService';
+import { clampPagination } from '@/middleware/requestValidator';
 import { logger } from '@/shared/utils/logger';
 import { GroundedReference, sanitizeReferences } from '@/seams/search-grounding';
 
@@ -597,7 +598,8 @@ export class ExamOrchestrator {
   }
 
   async getUserExams(userId: string, page: number, limit: number): Promise<Page<ExamRow>> {
-    return this.store.getUserExams(userId, page, limit);
+    const safe = clampPagination(page, limit);
+    return this.store.getUserExams(userId, safe.page, safe.limit);
   }
 
   async getHistory(
@@ -607,7 +609,8 @@ export class ExamOrchestrator {
     subject?: string,
     sortBy?: string
   ) {
-    return this.store.getExamHistory(userId, page, limit, subject, sortBy);
+    const safe = clampPagination(page, limit);
+    return this.store.getExamHistory(userId, safe.page, safe.limit, subject, sortBy);
   }
 
   /**

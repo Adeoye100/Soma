@@ -10,6 +10,7 @@ import ForgotPasswordForm from './ForgotPasswordForm';
 import { Avatar, AvatarImage, AvatarFallback } from './Avatar';
 import PasswordStrengthIndicator, { PasswordValidationState } from './PasswordStrengthIndicator';
 import ShaderBackground from './ShaderBackground';
+import LoginBackdrop from './forms/LoginBackdrop';
 import InfoModal from './InfoModal';
 import { getUserAvatarUrl } from '../utils/avatar';
 import { humanizeError } from '../utils/errorMessages';
@@ -182,20 +183,21 @@ const LoginScreen: React.FC = () => {
 
   return (
 
-    <div className="min-h-screen flex items-center justify-center bg-transparent px-3 sm:px-4 md:px-6 transition-colors duration-300">
-      <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 items-center">
+    <div className="relative isolate min-h-screen flex items-center justify-center bg-[#000000] px-4 sm:px-6 transition-colors duration-300">
+      <LoginBackdrop />
+      <div className="relative z-10 max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 items-center">
         <div className="hidden md:flex flex-col p-6 md:p-8">
           <div className="flex items-center gap-3 mb-4">
             <AppIcon className="h-9 sm:h-11 w-9 sm:w-11 rounded-full shrink-0" />
             <h1
-              className="font-['Preospe'] text-3xl sm:text-4xl font-bold animated-gradient-text"
+              className="font-['Preospe'] text-3xl sm:text-4xl font-bold text-white"
               style={{ fontFamily: "'Preospe', sans-serif" }}
             >
               Somma
             </h1>
           </div>
-          <p className="text-slate-600 dark:text-slate-300 text-base sm:text-lg mb-6 transition-colors duration-300">
-            Your personalized AI study partner. Generate exams from your course materials and master any subject.
+          <p className="text-white/80 text-base sm:text-lg mb-6 transition-colors duration-300 text-pretty">
+            Your focused AI study partner. Generate practice exams from your course notes and master every topic.
           </p>
           <div className="hidden lg:block"><InspirationCard /></div>
         </div>

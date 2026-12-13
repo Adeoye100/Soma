@@ -1,7 +1,7 @@
 {
   "rewrites": [
     {
-      "source": "/((?!assets/|fonts/|img/|avatars/|ascii-magic-11\\.gif|ascii-magic-11-fallback\\.webp|ascii-bg\\.(?:mp4|webm)|Somma-logo.*|theme-init\\.js|favicon\\.ico).*)",
+      "source": "/((?!assets/|fonts/|img/|avatars/|models/|ascii-magic-11\\.gif|ascii-magic-11-fallback\\.webp|ascii-bg\\.(?:mp4|webm)|login-bg-.*|Somma-logo.*|theme-init\\.js|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],

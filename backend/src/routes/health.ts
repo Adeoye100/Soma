@@ -5,6 +5,7 @@ import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 import { getServiceStatus } from '@/services/geminiService';
 import { getActiveMalwareScanEngine } from '@/config';
 import { globalRateLimitStore } from '@/middleware/distributedRateLimit';
+import { getThrottlingHealth } from '@/middleware/requestThrottling';
 import { resolveClerkTrustPolicy } from '@/services/clerkAuthVerifier';
 import { logger } from '@/shared/utils/logger';
 
@@ -57,6 +58,7 @@ router.get('/detailed', authMiddleware, asyncHandler(async (req: AuthenticatedRe
           malwareScanEngine: getActiveMalwareScanEngine(),
           requireFullMalwareScan: process.env.REQUIRE_FULL_MALWARE_SCAN === 'true',
           rateLimit: globalRateLimitStore.getPosture(),
+          throttling: getThrottlingHealth(),
           clerkIssuerConfigured: Boolean(resolveClerkTrustPolicy().expectedIssuer),
           clerkAudienceConfigured: Boolean(resolveClerkTrustPolicy().expectedAudience),
         },

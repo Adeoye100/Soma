@@ -1,6 +1,7 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { config } from '@/config';
 import { DatabaseError, AuthenticationError } from '@/middleware/errorHandler';
+import { clampPagination } from '@/middleware/requestValidator';
 import { cacheService } from '@/infrastructure/cache';
 import winston from 'winston';
 
@@ -445,14 +446,14 @@ export class MaterialService {
 
   static async findByUserId(userId: string, page = 1, limit = 10): Promise<{ data: Material[]; total: number }> {
     try {
-      const offset = (page - 1) * limit;
+      const safe = clampPagination(page, limit);
 
       const { data, error, count } = await supabaseAdmin
         .from('materials')
         .select('*', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
-        .range(offset, offset + limit - 1);
+        .range(safe.offset, safe.offset + safe.limit - 1);
 
       if (error) {
         throw new DatabaseError(`Error finding user materials: ${error.message}`, { error });
@@ -595,14 +596,14 @@ export class ExamResultService {
 
   static async findByUserId(userId: string, page = 1, limit = 10): Promise<{ data: ExamResult[]; total: number }> {
     try {
-      const offset = (page - 1) * limit;
+      const safe = clampPagination(page, limit);
 
       const { data, error, count } = await supabaseAdmin
         .from('exam_results')
         .select('*', { count: 'exact' })
         .eq('user_id', userId)
         .order('created_at', { ascending: false })
-        .range(offset, offset + limit - 1);
+        .range(safe.offset, safe.offset + safe.limit - 1);
 
       if (error) {
         throw new DatabaseError(`Error finding user results: ${error.message}`, { error });

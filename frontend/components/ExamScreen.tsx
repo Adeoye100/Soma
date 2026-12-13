@@ -6,12 +6,21 @@ import { Button } from '@/components/ui/button';
 import Loader from './Loader';
 import ShaderBackground from './ShaderBackground';
 import QuestionPinButton from './QuestionPinButton';
+import ProctorMonitor from './ProctorMonitor';
 import { syncPinnedQuestionAnswers } from '../services/pinnedQuestions';
+import type { ProctoringSessionSummary } from '../services/proctorApi';
 
 interface ExamScreenProps {
   questions: Question[];
   config: ExamConfig;
-  onFinish: (result: { questions: Question[]; userAnswers: UserAnswer[]; evaluations: Evaluation[]; timeTaken: number; config: ExamConfig; }) => void;
+  onFinish: (result: {
+    questions: Question[];
+    userAnswers: UserAnswer[];
+    evaluations: Evaluation[];
+    timeTaken: number;
+    config: ExamConfig;
+    proctoringSummary?: ProctoringSessionSummary;
+  }) => void;
 }
 
 const timePerQuestion: Record<TimeIntensity, number> = {
@@ -24,6 +33,12 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
   const [userAnswers, setUserAnswers] = useState<UserAnswer[]>(Array(questions.length).fill(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [proctoringActive, setProctoringActive] = useState<boolean>(Boolean(config.proctoringEnabled));
+  const [proctoringSummary, setProctoringSummary] = useState<ProctoringSessionSummary | undefined>(undefined);
+  const examSessionId = useMemo(
+    () => questions[0]?.examId || `session-${Date.now()}`,
+    [questions]
+  );
 
   const totalTime = useMemo(() => timePerQuestion[config.intensity] * questions.length, [config.intensity, questions.length]);
   const [timeLeft, setTimeLeft] = useState(totalTime);
@@ -74,7 +89,14 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
         correctAnswer: q.correctAnswer || evaluations[idx]?.correctAnswer || '',
       }));
       syncPinnedQuestionAnswers(hydratedQuestions, evaluations);
-      onFinish({ questions: hydratedQuestions, userAnswers, evaluations, timeTaken, config });
+      onFinish({
+        questions: hydratedQuestions,
+        userAnswers,
+        evaluations,
+        timeTaken,
+        config: { ...config, proctoringEnabled: proctoringActive },
+        proctoringSummary,
+      });
     } catch {
       // Fallback: finish with safe, non-technical feedback so the UI never hangs
       const fallbackEvals = questions.map(q => ({
@@ -83,9 +105,16 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
         isCorrect: false,
         topic: q.topic || 'General',
       }));
-      onFinish({ questions, userAnswers, evaluations: fallbackEvals, timeTaken, config });
+      onFinish({
+        questions,
+        userAnswers,
+        evaluations: fallbackEvals,
+        timeTaken,
+        config: { ...config, proctoringEnabled: proctoringActive },
+        proctoringSummary,
+      });
     }
-  }, [questions, userAnswers, totalTime, timeLeft, onFinish, config]);
+  }, [questions, userAnswers, totalTime, timeLeft, onFinish, config, proctoringActive, proctoringSummary]);
 
   const currentQuestion = questions[currentQuestionIndex];
   const isFillInGap =
@@ -104,11 +133,20 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
   }
 
   return (
-    <div className="max-w-4xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in">
+    <div className="max-w-4xl mx-auto px-3 sm:px-4 md:px-6 animate-fade-in space-y-4">
+        {(config.proctoringEnabled || proctoringActive) && (
+          <ProctorMonitor
+            examSessionId={examSessionId}
+            enrolledDescriptor={config.enrolledDescriptor ?? null}
+            initialEnabled={proctoringActive}
+            onSummaryChange={setProctoringSummary}
+            onEnabledChange={setProctoringActive}
+          />
+        )}
         <ShaderBackground><div className="p-4 sm:p-6 md:p-8 text-card-foreground">
             {/* Header */}
             <div className="flex flex-col gap-4 sm:flex-row sm:justify-between sm:items-center mb-6 border-b border-border pb-4 transition-colors duration-200">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 flex-wrap">
                     <h2 className="text-lg sm:text-xl font-bold text-primary transition-colors duration-200">
                         Q{currentQuestionIndex + 1}/{questions.length}
                     </h2>
@@ -116,6 +154,15 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish }) 
                         <span className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-muted text-muted-foreground">
                             [Fill in the Gap]
                         </span>
+                    )}
+                    {!config.proctoringEnabled && !proctoringActive && (
+                        <button
+                            type="button"
+                            onClick={() => setProctoringActive(true)}
+                            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider border border-border bg-muted/60 text-muted-foreground hover:text-foreground transition-colors"
+                        >
+                            Proctoring Off · Turn on
+                        </button>
                     )}
                 </div>
                 <div className="text-xl sm:text-2xl font-mono font-semibold text-foreground transition-colors duration-200" role="timer">

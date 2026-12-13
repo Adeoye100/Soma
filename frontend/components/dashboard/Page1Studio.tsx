@@ -12,10 +12,19 @@ import {
   ArrowUp,
   AlertCircle,
   Info,
-  LoaderCircle
+  LoaderCircle,
+  ShieldCheck,
+  ShieldOff
 } from 'lucide-react';
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
+import {
+  proctorApi,
+  readProctoringPreference,
+  writeProctoringPreference,
+} from '../../services/proctorApi';
+import FaceEnrollmentModal from '../proctoring/FaceEnrollmentModal';
+import FaceVerifyGateModal from '../proctoring/FaceVerifyGateModal';
 import { extractDocumentWithMeta } from '../../utils/extractText';
 import { humanizeError } from '../../utils/errorMessages';
 import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
@@ -248,6 +257,16 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // Configuration options
+  const [proctoringEnabled, setProctoringEnabled] = useState<boolean>(() =>
+    readProctoringPreference(user?.id)
+  );
+  const [enrolledDescriptor, setEnrolledDescriptor] = useState<number[] | null>(null);
+  const [showFaceEnrollment, setShowFaceEnrollment] = useState<boolean>(false);
+  const [pendingProctoredLaunch, setPendingProctoredLaunch] = useState<{
+    questions: Question[];
+    config: ExamConfig;
+  } | null>(null);
+
   const [config, setConfig] = useState<ExamConfig>({
     title: initialMaterialTopic ? `${initialMaterialTopic.slice(0, 30)} Exam` : '',
     topics: initialMaterialTopic,
@@ -256,6 +275,48 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     intensity: TimeIntensity.MODERATE,
     numQuestions: 10,
   });
+
+  useEffect(() => {
+    if (!proctoringEnabled || enrolledDescriptor) return;
+    let cancelled = false;
+    void proctorApi
+      .getProfile()
+      .then((profile) => {
+        if (!cancelled && profile.enrolled && profile.descriptor) {
+          setEnrolledDescriptor(profile.descriptor);
+        }
+      })
+      .catch(() => {
+        // Non-blocking when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [proctoringEnabled, enrolledDescriptor]);
+
+  const handleToggleProctoring = async () => {
+    if (proctoringEnabled) {
+      setProctoringEnabled(false);
+      writeProctoringPreference(false, user?.id);
+      return;
+    }
+
+    setProctoringEnabled(true);
+    writeProctoringPreference(true, user?.id);
+
+    if (!enrolledDescriptor) {
+      try {
+        const profile = await proctorApi.getProfile();
+        if (profile.enrolled && profile.descriptor) {
+          setEnrolledDescriptor(profile.descriptor);
+        } else {
+          setShowFaceEnrollment(true);
+        }
+      } catch {
+        setShowFaceEnrollment(true);
+      }
+    }
+  };
 
   const TIME_PER_INTENSITY: Record<TimeIntensity, number> = {
     [TimeIntensity.RELAXED]: 180,
@@ -414,7 +475,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     const finalConfig: ExamConfig = {
       ...config,
       title: effectiveTitle,
-      topics: activeTopics || 'Comprehensive Material Review'
+      topics: activeTopics || 'Comprehensive Material Review',
+      proctoringEnabled,
+      enrolledDescriptor: proctoringEnabled ? enrolledDescriptor : null,
     };
 
     setIsLoading(true);
@@ -424,6 +487,16 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       if (!generatedQuestions || generatedQuestions.length === 0) {
         throw new Error('We could not build questions from that input. Try adding more detail or another study file.');
       }
+
+      if (finalConfig.proctoringEnabled) {
+        setIsLoading(false);
+        setPendingProctoredLaunch({ questions: generatedQuestions, config: finalConfig });
+        if (!enrolledDescriptor) {
+          setShowFaceEnrollment(true);
+        }
+        return;
+      }
+
       onExamStart(generatedQuestions, finalConfig);
     } catch (err: any) {
       setErrorMessage(humanizeError(err, 'exam_generate'));
@@ -648,6 +721,25 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 <span>Config</span>
                 {showConfig ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
               </button>
+
+              <button
+                type="button"
+                aria-pressed={proctoringEnabled}
+                onClick={() => void handleToggleProctoring()}
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 border transition-colors font-medium ${
+                  proctoringEnabled
+                    ? 'bg-primary text-primary-foreground border-primary font-semibold'
+                    : 'bg-surface-2 hover:bg-surface-3 text-text-2 hover:text-text-1 border-border'
+                }`}
+                title="Turn optional in-browser face proctoring on or off"
+              >
+                {proctoringEnabled ? (
+                  <ShieldCheck className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ShieldOff className="size-3.5" aria-hidden="true" />
+                )}
+                <span>Proctoring: {proctoringEnabled ? 'On' : 'Off'}</span>
+              </button>
             </div>
 
             {isExtracting && (
@@ -770,6 +862,77 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           <AlertCircle className="size-4 shrink-0 text-red-400" />
           <span>{errorMessage}</span>
         </div>
+      )}
+
+      {showFaceEnrollment && (
+        <FaceEnrollmentModal
+          requireLiveness={true}
+          onSuccess={(descriptor) => {
+            setEnrolledDescriptor(descriptor);
+            setProctoringEnabled(true);
+            writeProctoringPreference(true, user?.id);
+            setShowFaceEnrollment(false);
+            if (pendingProctoredLaunch) {
+              const ready = pendingProctoredLaunch;
+              setPendingProctoredLaunch(null);
+              onExamStart(ready.questions, {
+                ...ready.config,
+                proctoringEnabled: true,
+                enrolledDescriptor: descriptor,
+              });
+            }
+          }}
+          onContinueWithoutProctoring={() => {
+            setProctoringEnabled(false);
+            writeProctoringPreference(false, user?.id);
+            setShowFaceEnrollment(false);
+            if (pendingProctoredLaunch) {
+              const ready = pendingProctoredLaunch;
+              setPendingProctoredLaunch(null);
+              onExamStart(ready.questions, {
+                ...ready.config,
+                proctoringEnabled: false,
+                enrolledDescriptor: null,
+              });
+            }
+          }}
+          onClose={() => {
+            setShowFaceEnrollment(false);
+            setPendingProctoredLaunch(null);
+          }}
+        />
+      )}
+
+      {pendingProctoredLaunch && enrolledDescriptor && !showFaceEnrollment && (
+        <FaceVerifyGateModal
+          enrolledDescriptor={enrolledDescriptor}
+          onVerified={() => {
+            const ready = pendingProctoredLaunch;
+            setPendingProctoredLaunch(null);
+            onExamStart(ready.questions, {
+              ...ready.config,
+              proctoringEnabled: true,
+              enrolledDescriptor,
+            });
+          }}
+          onStartWithoutProctoring={() => {
+            const ready = pendingProctoredLaunch;
+            setPendingProctoredLaunch(null);
+            setProctoringEnabled(false);
+            writeProctoringPreference(false, user?.id);
+            onExamStart(ready.questions, {
+              ...ready.config,
+              proctoringEnabled: false,
+              enrolledDescriptor: null,
+            });
+          }}
+          onReEnroll={() => {
+            setShowFaceEnrollment(true);
+          }}
+          onClose={() => {
+            setPendingProctoredLaunch(null);
+          }}
+        />
       )}
     </div>
   );

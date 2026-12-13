@@ -5,6 +5,7 @@ import ShaderBackground from '../ShaderBackground';
 import InspirationCard from '../InspirationCard';
 import InfoModal from '../InfoModal';
 import AppIcon from '../AppIcon';
+import LoginBackdrop from './LoginBackdrop';
 
 const AuthContainer: React.FC = () => {
   const location = useLocation();
@@ -12,21 +13,23 @@ const AuthContainer: React.FC = () => {
   const isSignup = Boolean(location.state?.showSignup || location.pathname.includes('/signup'));
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-transparent px-3 sm:px-4 md:px-6 relative">
-      <div className="max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 items-center">
+    <div className="relative isolate min-h-screen flex items-center justify-center bg-[#000000] px-4 sm:px-6 py-8">
+      <LoginBackdrop />
+
+      <div className="relative z-10 max-w-4xl w-full grid grid-cols-1 md:grid-cols-2 gap-6 md:gap-8 items-center">
         {/* Left side - Branding and Info */}
         <div className="hidden md:flex flex-col p-6 md:p-8">
           <div className="flex items-center gap-3 mb-4">
             <AppIcon className="h-9 sm:h-11 w-9 sm:w-11 rounded-full shrink-0" />
             <h1
-              className="font-['Preospe'] text-3xl sm:text-4xl font-bold uppercase tracking-wider text-foreground"
+              className="font-['Preospe'] text-3xl sm:text-4xl font-bold uppercase tracking-wider text-white"
               style={{ fontFamily: "'Preospe', sans-serif" }}
             >
               Somma
             </h1>
           </div>
-          <p className="text-muted-foreground text-base sm:text-lg mb-6">
-            Your personalized AI study partner. Generate exams from your course materials and master any subject.
+          <p className="text-white/80 text-base sm:text-lg mb-6 text-pretty max-w-md">
+            Your focused AI study partner. Generate practice exams from your course notes and master every topic.
           </p>
           <div className="hidden lg:block">
             <InspirationCard />

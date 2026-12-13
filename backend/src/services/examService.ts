@@ -2,6 +2,7 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { Queue, Worker, Job } from 'bullmq';
 import { config } from '@/config';
 import { cacheService } from '@/infrastructure/cache';
+import { clampPagination } from '@/middleware/requestValidator';
 import { DatabaseError } from '@/middleware/errorHandler';
 import { sanitizeForTable, QUESTIONS_COLUMNS, EXAMS_COLUMNS, validateQuestionRow } from '@/utils/dbUtils';
 import winston from 'winston';
@@ -264,17 +265,17 @@ export class ExamService {
   }
 
   static async getExamHistory(userId: string, page: number, limit: number, subject?: string, sortBy: string = 'created_at') {
-    const cacheKey = `exam:history:${userId}:${page}:${limit}:${subject || 'all'}`;
+    const safe = clampPagination(page, limit);
+    const cacheKey = `exam:history:${userId}:${safe.page}:${safe.limit}:${subject || 'all'}`;
     return cacheService.cacheResponse(cacheKey, async () => {
       const supabase = createSupabaseAdmin();
-      const offset = (page - 1) * limit;
 
       let query = supabase
         .from('exam_results')
         .select('*, exams!inner(title, subject, type, difficulty)', { count: 'exact' })
         .eq('user_id', userId)
         .order(sortBy === 'created_at' ? 'created_at' : sortBy, { ascending: false })
-        .range(offset, offset + limit - 1);
+        .range(safe.offset, safe.offset + safe.limit - 1);
 
       if (subject) {
         query = query.ilike('exams.title', `%${subject}%`);

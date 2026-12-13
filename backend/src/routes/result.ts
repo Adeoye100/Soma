@@ -1,7 +1,11 @@
 import { Router, Response } from 'express';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { AuthenticatedRequest } from '@/middleware/auth';
-import { resultValidation } from '@/middleware/requestValidator';
+import {
+  clampPagination,
+  paginationValidation,
+  resultValidation,
+} from '@/middleware/requestValidator';
 import { ExamResultService } from '@/services/supabaseService';
 import { logger } from '@/shared/utils/logger';
 
@@ -75,12 +79,11 @@ router.get('/exam/:examId', resultValidation.getExamResults, asyncHandler(async 
  * @desc    Get results for the current user
  * @access  Private
  */
-router.get('/user', asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+router.get('/user', paginationValidation, asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
   const userId = requireAuthenticatedUserId(req, res);
   if (!userId) return;
 
-  const page = parseInt(req.query.page as string) || 1;
-  const limit = parseInt(req.query.limit as string) || 10;
+  const { page, limit } = clampPagination(req.query.page, req.query.limit);
 
   try {
     const { data: results, total } = await ExamResultService.findByUserId(userId, page, limit);

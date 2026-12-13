@@ -1,6 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { User } from '@supabase/supabase-js';
-import { X, Flame, ArrowUpRight, Check } from 'lucide-react';
+import { X, Flame, ArrowUpRight, Check, ShieldCheck, Trash2 } from 'lucide-react';
+import {
+  proctorApi,
+  readProctoringPreference,
+  writeProctoringPreference,
+} from '../services/proctorApi';
 import { Avatar, AvatarImage, AvatarFallback } from './Avatar';
 import { getUserAvatarUrl } from '../utils/avatar';
 import { humanizeError } from '../utils/errorMessages';
@@ -26,6 +31,50 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
   const [isSaving, setIsSaving] = useState(false);
   const [saveStatus, setSaveStatus] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [proctoringDefault, setProctoringDefault] = useState<boolean>(() =>
+    readProctoringPreference(user?.id)
+  );
+  const [faceEnrolled, setFaceEnrolled] = useState<boolean>(false);
+  const [isDeletingFace, setIsDeletingFace] = useState<boolean>(false);
+  const [proctoringStatus, setProctoringStatus] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    void proctorApi
+      .getProfile()
+      .then((profile) => {
+        if (!cancelled) setFaceEnrolled(Boolean(profile.enrolled));
+      })
+      .catch(() => {
+        // Non-blocking when offline
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
+
+  const handleToggleProctoringDefault = () => {
+    const next = !proctoringDefault;
+    setProctoringDefault(next);
+    writeProctoringPreference(next, user?.id);
+    setProctoringStatus(next ? 'Proctored mode enabled by default.' : 'Proctored mode turned off.');
+  };
+
+  const handleDeleteFaceProfile = async () => {
+    setIsDeletingFace(true);
+    setProctoringStatus(null);
+    try {
+      await proctorApi.deleteProfile();
+      setFaceEnrolled(false);
+      setProctoringDefault(false);
+      writeProctoringPreference(false, user?.id);
+      setProctoringStatus('Face profile deleted from your account.');
+    } catch {
+      setProctoringStatus('Could not delete face profile right now.');
+    } finally {
+      setIsDeletingFace(false);
+    }
+  };
 
   useEffect(() => {
     setDisplayName(initialName);
@@ -186,6 +235,57 @@ const ProfileSettingsModal: React.FC<ProfileSettingsModalProps> = ({
               </p>
             )}
           </form>
+
+          {/* Optional Proctoring & Face Biometric Privacy */}
+          <div className="pt-4 border-t border-border space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="size-4 text-foreground" aria-hidden="true" />
+                <div>
+                  <p className="text-xs font-semibold text-foreground">Proctored Exam Mode</p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Local in-browser face verification. Turn on or off anytime.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Proctored mode"
+                aria-pressed={proctoringDefault}
+                onClick={handleToggleProctoringDefault}
+                className={`px-3 py-1.5 text-xs font-mono border transition-colors ${
+                  proctoringDefault
+                    ? 'bg-primary text-primary-foreground border-primary'
+                    : 'bg-muted/50 text-foreground border-border hover:bg-muted'
+                }`}
+              >
+                {proctoringDefault ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            {faceEnrolled && (
+              <div className="flex items-center justify-between gap-2 p-2.5 bg-muted/40 border border-border">
+                <span className="text-[11px] text-muted-foreground">
+                  128-d face embedding stored on your account
+                </span>
+                <button
+                  type="button"
+                  disabled={isDeletingFace}
+                  onClick={() => void handleDeleteFaceProfile()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-destructive/50 text-destructive hover:bg-destructive/10 disabled:opacity-40 transition-colors"
+                >
+                  <Trash2 className="size-3" aria-hidden="true" />
+                  <span>{isDeletingFace ? 'Deleting...' : 'Delete face profile'}</span>
+                </button>
+              </div>
+            )}
+
+            {proctoringStatus && (
+              <p className="text-[11px] font-mono text-foreground" role="status">
+                [OK] {proctoringStatus}
+              </p>
+            )}
+          </div>
         </div>
       </div>
     </div>

@@ -250,17 +250,74 @@ export const examValidation = {
       .isUUID()
       .withMessage('Valid exam ID is required'),
     body('answers')
-      .isArray({ min: 1 })
-      .withMessage('At least one answer is required'),
+      .isArray({ min: 1, max: 100 })
+      .withMessage('Answers must contain between 1 and 100 entries')
+      .custom((answers: unknown[]) => {
+        const seen = new Set<string>();
+        for (const item of answers) {
+          const qid = typeof (item as any)?.questionId === 'string'
+            ? (item as any).questionId.trim().toLowerCase()
+            : '';
+          if (qid && seen.has(qid)) {
+            throw new Error('Duplicate questionId entries are not allowed');
+          }
+          if (qid) seen.add(qid);
+        }
+        return true;
+      }),
     body('answers.*.questionId')
       .isUUID()
       .withMessage('Valid question ID is required'),
     body('answers.*.answer')
-      .notEmpty()
-      .withMessage('Answer is required'),
+      .isString()
+      .trim()
+      .isLength({ min: 1, max: 4000 })
+      .withMessage('Each answer must be between 1 and 4000 characters'),
     checkValidationResult
   ]
 };
+
+/**
+ * Shared pagination bounds & service-level clamp (SEC-005)
+ */
+export const MAX_PAGE_NUMBER = 1000;
+export const MAX_PAGE_LIMIT = 100;
+export const DEFAULT_PAGE_LIMIT = 10;
+
+export function clampPagination(
+  rawPage: unknown,
+  rawLimit: unknown,
+  maxLimit: number = MAX_PAGE_LIMIT,
+  maxPage: number = MAX_PAGE_NUMBER
+): { page: number; limit: number; offset: number } {
+  const parsedPage = typeof rawPage === 'number' ? rawPage : Number(rawPage);
+  const parsedLimit = typeof rawLimit === 'number' ? rawLimit : Number(rawLimit);
+
+  const page = Number.isFinite(parsedPage) && parsedPage >= 1
+    ? Math.min(maxPage, Math.floor(parsedPage))
+    : 1;
+  const limit = Number.isFinite(parsedLimit) && parsedLimit >= 1
+    ? Math.min(maxLimit, Math.floor(parsedLimit))
+    : DEFAULT_PAGE_LIMIT;
+
+  return {
+    page,
+    limit,
+    offset: (page - 1) * limit,
+  };
+}
+
+export const paginationValidation = [
+  query('page')
+    .optional()
+    .isInt({ min: 1, max: MAX_PAGE_NUMBER })
+    .withMessage(`Page must be a positive integer between 1 and ${MAX_PAGE_NUMBER}`),
+  query('limit')
+    .optional()
+    .isInt({ min: 1, max: MAX_PAGE_LIMIT })
+    .withMessage(`Limit must be a positive integer between 1 and ${MAX_PAGE_LIMIT}`),
+  checkValidationResult,
+];
 
 /**
  * Material validation rules

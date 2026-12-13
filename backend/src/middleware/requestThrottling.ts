@@ -3,13 +3,36 @@ import { createClient, RedisClientType } from 'redis';
 import winston from 'winston';
 import { config } from '@/config';
 
-interface ThrottlingOptions {
+export interface ThrottlingOptions {
   windowMs: number; // Time window in milliseconds
   maxRequests: number; // Maximum requests per window
   blockOnExceed?: boolean; // Whether to block requests that exceed the limit
+  failClosedOnError?: boolean; // Fail closed (503) when the throttle store throws
+  name?: string; // Diagnostic identifier for health reporting
   skipSuccessfulRequests?: boolean;
   skipFailedRequests?: boolean;
   onThrottleTriggered?: (req: any, retryAfter: number, reason: string) => void;
+}
+
+interface ThrottlerHealthEntry {
+  degraded: boolean;
+  lastErrorAt: string | null;
+  lastErrorMessage: string | null;
+}
+
+const throttlerHealthRegistry = new Map<string, ThrottlerHealthEntry>();
+
+export function getThrottlingHealth(): {
+  degraded: boolean;
+  throttlers: Record<string, ThrottlerHealthEntry>;
+} {
+  const throttlers: Record<string, ThrottlerHealthEntry> = {};
+  let degraded = false;
+  for (const [key, entry] of throttlerHealthRegistry.entries()) {
+    throttlers[key] = { ...entry };
+    if (entry.degraded) degraded = true;
+  }
+  return { degraded, throttlers };
 }
 
 interface ThrottlingInfo {
@@ -338,12 +361,33 @@ export class RequestThrottler {
 /**
  * Create throttling middleware factory
  */
-export function createThrottlingMiddleware(options: ThrottlingOptions) {
-  const throttler = new RequestThrottler(options);
+export function createThrottlingMiddleware(
+  options: ThrottlingOptions,
+  throttlerOverride?: RequestThrottler
+) {
+  const throttler = throttlerOverride ?? new RequestThrottler(options);
+  const throttlerKey = options.name || `throttler_${options.windowMs}_${options.maxRequests}`;
+  const failClosed = options.failClosedOnError ?? Boolean(options.blockOnExceed);
+
+  throttlerHealthRegistry.set(throttlerKey, {
+    degraded: false,
+    lastErrorAt: null,
+    lastErrorMessage: null,
+  });
 
   return async (req: any, res: any, next: any) => {
     try {
       const info = await throttler.checkThrottle(req);
+
+      // Clear degraded health state upon normal recovery
+      const currentHealth = throttlerHealthRegistry.get(throttlerKey);
+      if (currentHealth?.degraded) {
+        throttlerHealthRegistry.set(throttlerKey, {
+          degraded: false,
+          lastErrorAt: currentHealth.lastErrorAt,
+          lastErrorMessage: null,
+        });
+      }
 
       // Set throttling headers
       const headers = throttler.getThrottlingHeaders(info);
@@ -355,13 +399,14 @@ export function createThrottlingMiddleware(options: ThrottlingOptions) {
         const errorMessages = {
           empty_content: 'Request content cannot be empty. Please provide valid input.',
           duplicate_content: 'This request appears to be identical to a recent one. Please wait before submitting again.',
-          rate_limit_exceeded: `Too many requests. Please wait ${info.retryAfter} seconds before making another request.`
+          rate_limit_exceeded: `Too many requests. Please wait ${info.retryAfter} seconds before making another request.`,
+          distributed_throttle_unavailable: 'Rate limiting backend is temporarily unavailable. Please try again shortly.'
         };
 
         const message = errorMessages[info.reason as keyof typeof errorMessages] || 
                        'Request throttled. Please try again later.';
 
-        res.status(429).json({
+        res.status(info.reason === 'distributed_throttle_unavailable' ? 503 : 429).json({
           error: 'Request Throttled',
           message,
           code: info.reason || 'THROTTLED',
@@ -378,8 +423,27 @@ export function createThrottlingMiddleware(options: ThrottlingOptions) {
 
       next();
     } catch (error) {
-      // On throttler error, allow the request but log the error
+      const errMessage = error instanceof Error ? error.message : String(error);
+      throttlerHealthRegistry.set(throttlerKey, {
+        degraded: true,
+        lastErrorAt: new Date().toISOString(),
+        lastErrorMessage: errMessage.slice(0, 200),
+      });
       winston.error('Request throttling error:', error);
+
+      // SEC-002: Fail closed on AI and protected throttlers when the backing store throws
+      if (failClosed) {
+        const retryAfter = Math.max(1, Math.ceil(options.windowMs / 1000));
+        res.setHeader('Retry-After', String(retryAfter));
+        res.status(503).json({
+          error: 'Throttling Service Unavailable',
+          message: 'Request throttling is temporarily unavailable. Please try again shortly.',
+          code: 'THROTTLER_DEGRADED',
+          retryAfter,
+        });
+        return;
+      }
+
       next();
     }
   };
@@ -406,9 +470,11 @@ const searchMaxReqs   = isDev ? parseInt(process.env.THROTTLE_SEARCH_MAX_REQUEST
 
 // User request throttling (5-10 seconds between requests)
 export const userRequestThrottler = createThrottlingMiddleware({
+  name: 'user_request_throttler',
   windowMs: userWindowMs,
   maxRequests: userMaxRequests,
   blockOnExceed: true,
+  failClosedOnError: true,
   onThrottleTriggered: (req, retryAfter, reason) => {
     winston.warn(`User request throttling triggered for ${req.user?.id || req.ip}`, {
       reason,
@@ -421,9 +487,11 @@ export const userRequestThrottler = createThrottlingMiddleware({
 
 // AI generation specific throttling (stricter for AI endpoints)
 export const aiGenerationThrottler = createThrottlingMiddleware({
+  name: 'ai_generation_throttler',
   windowMs: aiWindowMs,
   maxRequests: aiMaxRequests,
   blockOnExceed: true,
+  failClosedOnError: true,
   onThrottleTriggered: (req, retryAfter, reason) => {
     winston.warn(`AI generation throttling triggered for ${req.user?.id || req.ip}`, {
       reason,
@@ -436,9 +504,11 @@ export const aiGenerationThrottler = createThrottlingMiddleware({
 
 // Search/thinking throttling (more lenient for search operations)
 export const searchThrottler = createThrottlingMiddleware({
+  name: 'search_throttler',
   windowMs: searchWindowMs,
   maxRequests: searchMaxReqs,
   blockOnExceed: true,
+  failClosedOnError: true,
   onThrottleTriggered: (req, retryAfter, reason) => {
     winston.warn(`Search throttling triggered for ${req.user?.id || req.ip}`, {
       reason,

@@ -11,7 +11,9 @@ import {
   CheckCircle2,
   AlertCircle,
   Search,
-  ExternalLink
+  ExternalLink,
+  ShieldCheck,
+  ShieldAlert
 } from 'lucide-react';
 import { ExamResult } from '../../types';
 import { UploadedFileRecord } from './types';
@@ -254,6 +256,25 @@ export const Page3History: React.FC<Page3HistoryProps> = ({
                       >
                         {isMastered ? '[Mastered]' : '[Completed]'}
                       </span>
+                      {exam.proctoringSummary && (
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-mono px-2 py-0.5 border border-border bg-surface-2 ${
+                            exam.proctoringSummary.flagged
+                              ? 'border-l-2 border-l-red-500 text-text-1'
+                              : 'border-l-2 border-l-emerald-500 text-text-2'
+                          }`}
+                        >
+                          {exam.proctoringSummary.flagged ? (
+                            <ShieldAlert className="size-3 text-red-500" aria-hidden="true" />
+                          ) : (
+                            <ShieldCheck className="size-3 text-emerald-500" aria-hidden="true" />
+                          )}
+                          <span>
+                            Integrity {exam.proctoringSummary.integrityScore}%
+                            {exam.proctoringSummary.flagged ? ' [Flagged]' : ''}
+                          </span>
+                        </span>
+                      )}
                     </div>
 
                     <h4 className="text-base font-semibold text-text-1">

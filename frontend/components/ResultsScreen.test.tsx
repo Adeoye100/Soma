@@ -157,6 +157,9 @@ describe('ResultsScreen green/red cards and verified reference links', () => {
     fireEvent.click(screen.getByTestId('results-back-button'));
     expect(onNavigate).toHaveBeenCalledWith('history', expect.objectContaining({ examId: 'exam-nav-1' }));
 
+    fireEvent.click(screen.getByTestId('results-home-button'));
+    expect(onNavigate).toHaveBeenCalledWith('studio', expect.objectContaining({ examId: 'exam-nav-1' }));
+
     fireEvent.click(screen.getByRole('button', { name: 'Analytics' }));
     expect(onNavigate).toHaveBeenCalledWith('analytics', expect.objectContaining({ examId: 'exam-nav-1' }));
 
@@ -167,5 +170,45 @@ describe('ResultsScreen green/red cards and verified reference links', () => {
     fireEvent.click(screen.getByRole('tab', { name: /Correct \(1\)/i }));
     expect(screen.getByTestId('result-card-0')).toBeInTheDocument();
     expect(screen.queryByTestId('result-card-1')).not.toBeInTheDocument();
+  });
+
+  it('strips verbose boilerplate prefixes from explanation and keeps right answer + short explanation + sources clean', () => {
+    const result: ExamResult = {
+      examId: 'exam-concise-1',
+      score: 0,
+      totalQuestions: 1,
+      timeTaken: 45,
+      config: {
+        title: 'Networking Quiz',
+        topics: 'TCP',
+        type: ExamType.OBJECTIVE,
+        difficulty: Difficulty.INTERMEDIATE,
+        intensity: TimeIntensity.MODERATE,
+        numQuestions: 1,
+      },
+      questions: [
+        { id: 'q1', question: 'Which protocol guarantees ordered delivery?', correctAnswer: 'TCP', topic: 'TCP' },
+      ],
+      userAnswers: ['UDP'],
+      evaluations: [
+        {
+          score: 0,
+          isCorrect: false,
+          topic: 'TCP',
+          correctAnswer: 'TCP',
+          feedback: 'Incorrect. The correct answer is: TCP - TCP uses sequence numbers and acknowledgments for reliable delivery.',
+          references: [{ title: 'TCP', url: 'https://en.wikipedia.org/wiki/Transmission_Control_Protocol', source: 'Wikipedia' }],
+        },
+      ],
+    };
+
+    render(<ResultsScreen result={result} onRestart={vi.fn()} />);
+
+    expect(screen.getByTestId('results-back-button')).toHaveTextContent('Back to Studio');
+    expect(screen.getByTestId('result-explanation-0')).toHaveTextContent(
+      'TCP uses sequence numbers and acknowledgments for reliable delivery.'
+    );
+    expect(screen.getByTestId('result-explanation-0').textContent).not.toMatch(/^Incorrect\./i);
+    expect(screen.getByRole('link', { name: /TCP/i })).toBeInTheDocument();
   });
 });

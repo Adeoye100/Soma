@@ -194,3 +194,55 @@ describe('SEC-005: shared pagination validation and service-level clamping', () 
     expect(clampPagination(999999, 100)).toEqual({ page: 1000, limit: 100, offset: 99900 });
   });
 });
+
+describe('SEC-008: Leaderboard bounded query and constant cache-key cardinality', () => {
+  it('uses a single period-scoped cache key and bounded row limit regardless of arbitrary subject strings', async () => {
+    const { LeaderboardService } = await import('@/services/leaderboardService');
+    const { cacheService } = await import('@/infrastructure/cache');
+
+    const cacheKeys: string[] = [];
+    const cacheSpy = jest
+      .spyOn(cacheService, 'cacheResponse')
+      .mockImplementation(async (key: string, fetcher: () => Promise<any>) => {
+        cacheKeys.push(key);
+        return fetcher();
+      });
+
+    const limitSpy = jest.fn().mockResolvedValue({
+      data: [
+        { user_id: 'u1', percentage: 90, passed: true, exams: { title: 'Biology 101' } },
+        { user_id: 'u2', percentage: 80, passed: true, exams: { title: 'Chemistry 101' } },
+      ],
+      error: null,
+    });
+    const orderSpy = jest.fn().mockReturnValue({ limit: limitSpy, gte: jest.fn().mockResolvedValue({ data: [], error: null }) });
+    const selectResultsSpy = jest.fn().mockReturnValue({ order: orderSpy });
+
+    const inSpy = jest.fn().mockResolvedValue({
+      data: [{ id: 'u1', display_name: 'Ada', username: 'ada', current_streak: 3 }],
+      error: null,
+    });
+    const selectProfilesSpy = jest.fn().mockReturnValue({ in: inSpy });
+
+    const mockSupabase: any = {
+      from: jest.fn((table: string) =>
+        table === 'exam_results'
+          ? { select: selectResultsSpy }
+          : { select: selectProfilesSpy }
+      ),
+    };
+
+    const bioBoard = await LeaderboardService.getLeaderboard('biology', 'alltime', 10, mockSupabase);
+    const randomBoard = await LeaderboardService.getLeaderboard('random-attacker-subject-9999', 'alltime', 10, mockSupabase);
+
+    expect(bioBoard).toHaveLength(1);
+    expect(bioBoard[0].username).toBe('Ada');
+    expect(randomBoard).toHaveLength(0);
+    // Both arbitrary subject queries hit the exact same period snapshot cache key (no cache-key flooding)
+    expect(cacheKeys).toEqual(['leaderboard:snapshot:alltime', 'leaderboard:snapshot:alltime']);
+    // Query enforces an explicit upper row bound instead of an unbounded full-table scan
+    expect(limitSpy).toHaveBeenCalledWith(2000);
+
+    cacheSpy.mockRestore();
+  });
+});

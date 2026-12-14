@@ -71,8 +71,15 @@ export function createProctoringRouter(service: ProctoringService): Router {
     asyncHandler(async (req: Request, res: Response) => {
       const userId = getUserId(req, res);
       if (!userId) return;
-      await service.deleteProfile(userId);
-      res.json({ deleted: true });
+      try {
+        await service.deleteProfile(userId);
+        res.json({ deleted: true });
+      } catch {
+        res.status(503).json({
+          deleted: false,
+          error: 'Could not delete face profile right now. Please try again shortly.',
+        });
+      }
     })
   );
 

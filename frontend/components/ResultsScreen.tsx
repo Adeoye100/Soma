@@ -11,6 +11,7 @@ import {
   Download,
   ExternalLink,
   FolderArchive,
+  Home,
   Layers,
   RotateCw,
   ShieldAlert,
@@ -33,6 +34,42 @@ interface ResultsScreenProps {
   onRestart: (result: ExamResult) => void;
   onNavigate?: (view: DashboardView, result: ExamResult) => void;
   returnView?: DashboardView;
+}
+
+function formatShortExplanation(rawFeedback?: string, correctAnswer?: string): string {
+    let text = String(rawFeedback || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+
+    // Strip repetitive boilerplate prefixes when the right answer is already displayed above
+    text = text
+        .replace(/^(?:(?:great\s+job|good\s+job|well\s+done|excellent(?:\s+work)?|nice\s+work)[!.,:\s-]+)+/i, '')
+        .replace(/^(?:correct|incorrect)[!.,:\s-]+/i, '')
+        .replace(/^(?:the\s+(?:correct|expected)\s+answer\s+is|correct\s+answer|expected)\s*:\s*/i, '')
+        .trim();
+
+    if (correctAnswer) {
+        const escapedAnswer = correctAnswer.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        if (escapedAnswer) {
+            text = text
+                .replace(new RegExp(`^["']?${escapedAnswer}["']?\\s*(?:[-–—:.]+\\s*|$)`, 'i'), '')
+                .trim();
+        }
+    }
+
+    if (!text) return '';
+    if (text.length <= 220) return text;
+
+    const sentences = text.match(/[^.!?]+[.!?]+/g);
+    if (sentences && sentences.length > 0) {
+        let combined = sentences[0].trim();
+        if (sentences.length > 1 && combined.length + 1 + sentences[1].trim().length <= 220) {
+            combined = `${combined} ${sentences[1].trim()}`;
+        }
+        if (combined.length <= 220) return combined;
+    }
+
+    const clipped = text.slice(0, 220).replace(/\s+\S*$/, '').trim();
+    return clipped.endsWith('.') || clipped.endsWith('!') || clipped.endsWith('?') ? clipped : `${clipped}.`;
 }
 
 const ResultsScreen: React.FC<ResultsScreenProps> = ({
@@ -198,13 +235,26 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                     <div className="flex items-center gap-2 min-w-0">
                         <Button
                             variant="outline"
-                            size="sm"
+                            size="default"
                             onClick={() => navigateTo(returnView)}
                             data-testid="results-back-button"
+                            aria-label={backLabel}
                         >
-                            <ArrowLeft className="size-3.5" aria-hidden="true" />
+                            <ArrowLeft className="size-4" aria-hidden="true" />
                             <span>{backLabel}</span>
                         </Button>
+                        {returnView !== 'studio' && (
+                            <Button
+                                variant="ghost"
+                                size="default"
+                                onClick={() => navigateTo('studio')}
+                                data-testid="results-home-button"
+                                aria-label="Back to Home Studio"
+                            >
+                                <Home className="size-4" aria-hidden="true" />
+                                <span className="hidden sm:inline">Home</span>
+                            </Button>
+                        )}
                         <span className="hidden md:inline text-xs text-text-3 truncate max-w-[220px]">
                             {config.title || 'Exam Results'}
                         </span>
@@ -486,32 +536,51 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                                     </div>
 
                                                     <div className="space-y-1 text-xs sm:text-sm">
-                                                        <p className="text-card-foreground">
-                                                            <span className="font-semibold">Your answer:</span>{' '}
-                                                            <span className="text-muted-foreground">
-                                                                {result.userAnswers[i] || 'No answer'}
-                                                            </span>
-                                                        </p>
-
-                                                        {!isCorrect && resolvedAnswer && (
+                                                        {isCorrect ? (
                                                             <p className="text-card-foreground">
-                                                                <span className="font-semibold">Correct answer:</span>{' '}
+                                                                <span className="font-semibold">Answer:</span>{' '}
                                                                 <span className="text-muted-foreground">
-                                                                    {resolvedAnswer}
+                                                                    {resolvedAnswer || result.userAnswers[i] || 'No answer'}
                                                                 </span>
                                                             </p>
+                                                        ) : (
+                                                            <>
+                                                                <p className="text-card-foreground">
+                                                                    <span className="font-semibold">Your answer:</span>{' '}
+                                                                    <span className="text-muted-foreground">
+                                                                        {result.userAnswers[i] || 'No answer'}
+                                                                    </span>
+                                                                </p>
+                                                                {resolvedAnswer && (
+                                                                    <p className="text-card-foreground">
+                                                                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">Right answer:</span>{' '}
+                                                                        <span className="text-card-foreground font-medium">
+                                                                            {resolvedAnswer}
+                                                                        </span>
+                                                                    </p>
+                                                                )}
+                                                            </>
                                                         )}
                                                     </div>
 
-                                                    <div className="p-3 rounded-none bg-muted/50 border border-border text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                                                        {evaluation?.feedback || 'No feedback available.'}
-                                                    </div>
+                                                    {(() => {
+                                                        const shortExplanation = formatShortExplanation(evaluation?.feedback, resolvedAnswer);
+                                                        if (!shortExplanation) return null;
+                                                        return (
+                                                            <p
+                                                                data-testid={`result-explanation-${i}`}
+                                                                className="p-2.5 rounded-none bg-muted/40 border border-border text-xs sm:text-sm text-muted-foreground leading-relaxed"
+                                                            >
+                                                                {shortExplanation}
+                                                            </p>
+                                                        );
+                                                    })()}
 
                                                     {references.length > 0 && (
                                                         <div className="pt-2 border-t border-border">
                                                             <p className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-2">
                                                                 <BookOpen className="size-3.5" aria-hidden="true" />
-                                                                <span>References</span>
+                                                                <span>Sources</span>
                                                             </p>
                                                             <div className="flex flex-wrap gap-2">
                                                                 {references.map((ref, refIdx) => (

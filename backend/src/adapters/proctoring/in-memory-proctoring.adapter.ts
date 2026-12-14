@@ -44,6 +44,7 @@ export class InMemoryProctoringStore implements ProctoringStore {
   ): Promise<ProctoringViolationRecord[]> {
     return this.violations
       .filter((v) => v.examSessionId === examSessionId && v.userId === userId)
+      .slice(0, 200)
       .map((v) => ({ ...v }));
   }
 }

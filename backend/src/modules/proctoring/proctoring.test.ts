@@ -185,4 +185,34 @@ describe('Proctoring HTTP routes seam', () => {
     expect(deleteRes.status).toBe(200);
     expect(deleteRes.body.deleted).toBe(true);
   });
+
+  it('ignores client-forged low severity on high-severity violations and returns 503 when profile delete fails (SEC-007)', async () => {
+    const store = new InMemoryProctoringStore();
+    jest.spyOn(store, 'deleteFaceProfile').mockRejectedValueOnce(new Error('DB write error'));
+    const service = new ProctoringService(store);
+    const app = express();
+    app.use(express.json());
+    app.use((req: any, _res, next) => {
+      req.user = { id: 'user_sec007' };
+      next();
+    });
+    app.use('/api/proctoring', createProctoringRouter(service));
+
+    const logRes = await request(app)
+      .post('/api/proctoring/violations')
+      .send({
+        examSessionId: 'exam-sec007',
+        violationType: 'FACE_MISMATCH',
+        severity: 'low', // Attempted client downgrade
+        reason: 'Face mismatch',
+      });
+
+    expect(logRes.status).toBe(201);
+    expect(logRes.body.violation.severity).toBe('high');
+    expect(logRes.body.summary.highSeverityCount).toBe(1);
+
+    const deleteRes = await request(app).delete('/api/proctoring/profile');
+    expect(deleteRes.status).toBe(503);
+    expect(deleteRes.body.deleted).toBe(false);
+  });
 });

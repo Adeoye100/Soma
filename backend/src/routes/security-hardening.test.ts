@@ -321,11 +321,14 @@ describe('Security & Architecture Hardening Verification', () => {
       const fakeSupabase: any = {
         from: (table: string) => {
           if (table === 'exam_results') {
+            const chain: any = {
+              order: () => chain,
+              limit: () => chain,
+              gte: () => Promise.resolve({ data: fakeRows, error: null }),
+              then: (resolve: any) => resolve({ data: fakeRows, error: null }),
+            };
             return {
-              select: () => ({
-                gte: () => Promise.resolve({ data: fakeRows, error: null }),
-                then: (resolve: any) => resolve({ data: fakeRows, error: null }),
-              }),
+              select: () => chain,
             };
           }
           return {

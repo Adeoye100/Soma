@@ -28,6 +28,27 @@ import {
   Page,
 } from '@/seams/soma-store';
 import { detectPromptInjection, isFillInGapExactMatch } from '@/services/geminiService';
+
+function condenseShortText(raw: string, maxChars = 220): string {
+  const cleaned = String(raw || '')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:(?:great\s+job|good\s+job|well\s+done|excellent(?:\s+work)?|nice\s+work)[!.,:\s-]+)+/i, '')
+    .trim();
+  if (!cleaned) return '';
+
+  const sentences = cleaned.match(/[^.!?]+[.!?]+/g);
+  if (sentences && sentences.length > 0) {
+    let combined = sentences[0].trim();
+    if (sentences.length > 1 && combined.length + 1 + sentences[1].trim().length <= maxChars) {
+      combined = `${combined} ${sentences[1].trim()}`;
+    }
+    if (combined.length <= maxChars) return combined;
+  }
+
+  if (cleaned.length <= maxChars) return cleaned;
+  const sliced = cleaned.slice(0, maxChars).replace(/\s+\S*$/, '').trim();
+  return sliced.endsWith('.') || sliced.endsWith('!') || sliced.endsWith('?') ? sliced : `${sliced}.`;
+}
 import { clampPagination } from '@/middleware/requestValidator';
 import { logger } from '@/shared/utils/logger';
 import { GroundedReference, sanitizeReferences } from '@/seams/search-grounding';
@@ -310,7 +331,7 @@ export class ExamOrchestrator {
 
         const qType = (storedQ.question_type ?? 'OBJECTIVE').toUpperCase();
         const correctAnswer = (storedQ.correct_answer ?? '').trim();
-        const explanation = (storedQ.explanation ?? '').trim();
+        const explanation = condenseShortText(storedQ.explanation ?? '');
         const maxPoints = typeof storedQ.points === 'number' && storedQ.points > 0 ? storedQ.points : 10;
         const topic = storedQ.topic ?? 'General';
         const references = sanitizeReferences((storedQ.metadata as any)?.references, 3);
@@ -325,9 +346,7 @@ export class ExamOrchestrator {
             score: isCorrect ? maxPoints : 0,
             userAnswer,
             correctAnswer,
-            feedback: isCorrect
-              ? (explanation ? `Correct! ${explanation}` : 'Correct!')
-              : `Incorrect. The correct answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`,
+            feedback: explanation || (isCorrect ? 'Matches the correct answer.' : `Correct answer: ${correctAnswer}.`),
             topic,
             references,
           };
@@ -345,9 +364,7 @@ export class ExamOrchestrator {
               score: 0,
               userAnswer: boundedAnswer,
               correctAnswer,
-              feedback: correctAnswer
-                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
-                : 'No answer provided.',
+              feedback: explanation || (correctAnswer ? `Expected: ${correctAnswer}.` : 'No answer provided.'),
               topic,
               references,
             };
@@ -360,7 +377,7 @@ export class ExamOrchestrator {
               score: maxPoints,
               userAnswer: boundedAnswer,
               correctAnswer,
-              feedback: explanation ? `Correct! ${explanation}` : 'Correct!',
+              feedback: explanation || 'Matches the expected term.',
               topic,
               references,
             };
@@ -377,9 +394,7 @@ export class ExamOrchestrator {
               score: 0,
               userAnswer: boundedAnswer,
               correctAnswer,
-              feedback: correctAnswer
-                ? `Incorrect. The expected answer is: ${correctAnswer}${explanation ? ` - ${explanation}` : ''}`
-                : 'Your answer did not match the expected term.',
+              feedback: explanation || (correctAnswer ? `Expected: ${correctAnswer}.` : 'Answer did not match the expected term.'),
               topic,
               references,
             };
@@ -404,7 +419,7 @@ export class ExamOrchestrator {
           score: clampedScore,
           userAnswer,
           correctAnswer,
-          feedback: evaluation.feedback,
+          feedback: condenseShortText(evaluation.feedback || explanation),
           topic: evaluation.topic || topic,
           references,
         };

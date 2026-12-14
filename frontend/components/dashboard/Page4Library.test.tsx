@@ -16,6 +16,16 @@ describe('Page4Library pinned questions', () => {
     localStorage.clear();
   });
 
+  it('shows an honest empty state with zero templated concept cards when nothing is pinned', () => {
+    render(<Page4Library />);
+
+    expect(screen.getByText(/No pinned questions yet/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Dynamic Programming/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Long-Term Potentiation/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Wickard v\. Filburn/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/CAP theorem/i)).not.toBeInTheDocument();
+  });
+
   it('shows a pinned question as a flip card and allows it to be removed', () => {
     localStorage.setItem('somma_pinned_questions', JSON.stringify([createPinnedQuestion(question, 'Database Fundamentals')]));
 
@@ -28,6 +38,7 @@ describe('Page4Library pinned questions', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Unpin question' }));
     expect(screen.queryByText(question.question)).not.toBeInTheDocument();
+    expect(screen.getByText(/No pinned questions yet/i)).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('somma_pinned_questions') || '[]')).toHaveLength(0);
   });
 });

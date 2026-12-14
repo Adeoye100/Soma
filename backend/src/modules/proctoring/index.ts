@@ -8,6 +8,7 @@ import {
 export const DESCRIPTOR_DIMENSIONS = 128;
 export const INTEGRITY_FLAG_THRESHOLD = 75;
 export const HIGH_SEVERITY_STRIKE_LIMIT = 3;
+export const MAX_SESSION_VIOLATIONS = 200;
 
 const ALLOWED_VIOLATION_TYPES = new Set<ProctoringViolationType>([
   'NO_FACE',
@@ -110,11 +111,9 @@ export function normalizeViolationType(rawType: string): ProctoringViolationType
 
 export function inferSeverity(
   violationType: ProctoringViolationType,
-  provided?: ViolationSeverity
+  _provided?: ViolationSeverity
 ): ViolationSeverity {
-  if (provided === 'low' || provided === 'medium' || provided === 'high') {
-    return provided;
-  }
+  // Always derive severity server-side from violationType so clients cannot downgrade high-severity strikes (SEC-007)
   if (violationType === 'MULTIPLE_FACES' || violationType === 'FACE_MISMATCH') {
     return 'high';
   }
@@ -224,13 +223,22 @@ export class ProctoringService {
     }
 
     const violationType = normalizeViolationType(input.violationType);
-    const severity = inferSeverity(violationType, input.severity);
+    const severity = inferSeverity(violationType);
     const reason = String(input.reason || violationType).trim().slice(0, 300);
     const faceCount = Math.max(0, Math.min(20, Math.round(Number(input.faceCount) || 0)));
     const durationSeconds = Math.max(
       0,
       Math.min(7200, Math.round(Number(input.durationSeconds) || 0))
     );
+
+    const existingViolations = await this.store.listSessionViolations(examSessionId, userId);
+    if (existingViolations.length >= MAX_SESSION_VIOLATIONS) {
+      const cappedSummary = computeIntegritySummary(examSessionId, existingViolations);
+      return {
+        violation: existingViolations[existingViolations.length - 1],
+        summary: cappedSummary,
+      };
+    }
 
     const violation = await this.store.insertViolation({
       examSessionId,
@@ -243,7 +251,7 @@ export class ProctoringService {
       occurredAt: new Date().toISOString(),
     });
 
-    const allViolations = await this.store.listSessionViolations(examSessionId, userId);
+    const allViolations = [...existingViolations, violation].slice(0, MAX_SESSION_VIOLATIONS);
     const summary = computeIntegritySummary(examSessionId, allViolations);
     return { violation, summary };
   }

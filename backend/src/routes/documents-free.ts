@@ -3,6 +3,7 @@ import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '@/middleware/errorHandler';
 import { authMiddleware, AuthenticatedRequest } from '@/middleware/auth';
+import { DistributedRateLimitStore } from '@/middleware/distributedRateLimit';
 import { freeOcrService, ExtractionResult } from '@/services/file-processing/FreeOcrService';
 import { FileSecurityValidator, createFileValidationConfig } from '@/services/file-processing/FileSecurityValidator';
 import {
@@ -20,13 +21,16 @@ const router = Router();
 const MAX_CONCURRENT_EXTRACTIONS_PER_USER = 2;
 const activeUserExtractions = new Map<string, number>();
 
-// File upload rate limiter: max 40 uploads per hour per regular user/IP (exempt accounts bypass)
+// File upload rate limiter: max 40 uploads per hour per authenticated user (distributed when Redis is enabled; SEC-009)
+const uploadRateLimitStore = new DistributedRateLimitStore({ prefix: 'upload-rl:' });
 const uploadLimiter = rateLimit({
   windowMs: 60 * 60 * 1000,
   max: 40,
   message: { error: 'You have uploaded several files in a short time. Wait a bit and try again.' },
   standardHeaders: true,
   legacyHeaders: false,
+  store: uploadRateLimitStore,
+  keyGenerator: (req) => (req as AuthenticatedRequest).user?.id || req.ip || 'anonymous',
   skip: (req) => dailyExamLimitService.isExemptUser((req as AuthenticatedRequest).user),
 });
 

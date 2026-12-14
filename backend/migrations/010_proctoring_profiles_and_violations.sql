@@ -31,3 +31,9 @@ ALTER TABLE proctoring_violations
 
 CREATE INDEX IF NOT EXISTS idx_proctoring_violations_owner_session
   ON proctoring_violations (user_id, exam_session_id, logged_at);
+
+-- Lock down direct PostgREST access: all reads/writes go through the backend service_role
+ALTER TABLE IF EXISTS public.user_face_profiles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE IF EXISTS public.proctoring_violations ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON TABLE public.user_face_profiles FROM anon, authenticated;
+REVOKE ALL ON TABLE public.proctoring_violations FROM anon, authenticated;

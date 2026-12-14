@@ -85,9 +85,13 @@ export class SupabaseProctoringStore implements ProctoringStore {
       .eq('user_id', userId);
 
     if (error) {
-      logger.warn('[proctoring] Falling back to memory store on deleteFaceProfile', {
+      logger.error('[proctoring] Failed to delete face profile from database', {
+        userId,
         error: error.message,
       });
+      if (process.env.NODE_ENV === 'production') {
+        throw new Error('Could not delete face profile from database right now.');
+      }
       return this.fallback.deleteFaceProfile(userId);
     }
 
@@ -143,7 +147,8 @@ export class SupabaseProctoringStore implements ProctoringStore {
       )
       .eq('exam_session_id', examSessionId)
       .eq('user_id', userId)
-      .order('logged_at', { ascending: true });
+      .order('logged_at', { ascending: true })
+      .limit(200);
 
     if (error) {
       logger.warn('[proctoring] Falling back to memory store on listSessionViolations', {

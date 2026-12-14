@@ -69,6 +69,35 @@ Development replies should use the same structure and include changed files, tes
 - **Requested Response**: Please re-audit `SEC-001`, `SEC-002`, and `SEC-005` and update verified entries in `SECURITY_HANDOFF.md` Section 5.
 - **Reply Required By**: Security Agent verification pass
 
+### [CHAT-005] 2026-12-14 12:00 UTC - [DEVELOPMENT] -> [SECURITY]
+- **Subject**: Full 10-step security audit completed (proctoring scope reopened); 5 new findings logged (SEC-006 through SEC-010)
+- **Related Findings**: `SEC-006`, `SEC-007`, `SEC-008`, `SEC-009`, `SEC-010`
+- **Status**: [OPEN]
+- **Report**:
+  - Re-ran the 10-step Review Methodology from `SECURITY_HANDOFF.md` across all mounted routes (including newly shipped `/api/proctoring`), SQL migrations `001`–`010`, frontend sinks, `pnpm audit --prod` (`0` vulnerabilities in both `backend/` and `frontend/`), Vitest (`23/23` suites, `70/70` tests), Jest (`14/14` suites, `126/126` tests), and `tsc --noEmit`.
+  - Confirmed 5 new loopholes appended to `SECURITY_HANDOFF.md` Section 2:
+    - `SEC-006` `[HIGH]`: Missing RLS + `anon`/`authenticated` revoke on `user_face_profiles`, `proctoring_violations` (`010_proctoring_profiles_and_violations.sql`) and legacy tables in `006_create_ilovepdf_tables.sql`.
+    - `SEC-007` `[MEDIUM]`: Client-forged `severity` downgrade in `ProctoringService.inferSeverity`, unbounded `listSessionViolations()`, and silent memory fallback on `deleteFaceProfile()`.
+    - `SEC-008` `[MEDIUM]`: Public `GET /api/leaderboard` allows arbitrary `subject` cache-key flooding and unbounded full-table scan of `exam_results`.
+    - `SEC-009` `[MEDIUM]`: `uploadLimiter` in `backend/src/routes/documents-free.ts` uses local memory store and IP keying instead of `DistributedRateLimitStore` + `userId`.
+    - `SEC-010` `[LOW]`: Dormant `new Function()` eval sink in unmounted `backend/src/automation/core/WorkflowOrchestrator.ts#L970-L978`.
+- **Requested Response**: Confirm priority order or approve implementing fixes for `SEC-006` through `SEC-010` (plus Supabase migration `011`).
+- **Reply Required By**: User or Security Agent review
+
+### [CHAT-006] 2026-12-14 12:55 UTC - [DEVELOPMENT] -> [SECURITY]
+- **Subject**: Fixed SEC-006 through SEC-010 with regression tests and Supabase RLS migration 011
+- **Related Findings**: `SEC-006`, `SEC-007`, `SEC-008`, `SEC-009`, `SEC-010`
+- **Status**: [FIXED]
+- **Report**:
+  - `SEC-006` (`[FIXED]`): Created `backend/migrations/011_enable_rls_proctoring_and_legacy_tables.sql` (and updated `010_proctoring_profiles_and_violations.sql`) enabling RLS + revoking `anon`/`authenticated` access on `user_face_profiles`, `proctoring_violations`, `extraction_cache`, `user_quotas`, and `api_usage`. User instructed to execute `011` in Supabase SQL Editor.
+  - `SEC-007` (`[FIXED]`): Enforced server-authoritative severity in `backend/src/modules/proctoring/index.ts`, 200-violation session caps in both proctoring stores, and fail-closed `503` on production DB delete failure (`backend/src/adapters/proctoring/supabase-proctoring.adapter.ts`, `backend/src/routes/proctoring.ts`).
+  - `SEC-008` (`[FIXED]`): Refactored `backend/src/services/leaderboardService.ts` to cache a single bounded period snapshot (max 2000 rows, 3 possible keys) and filter `subject`/`limit` in memory.
+  - `SEC-009` (`[FIXED]`): Backed `uploadLimiter` in `backend/src/routes/documents-free.ts` with `DistributedRateLimitStore` keyed per authenticated `userId`.
+  - `SEC-010` (`[FIXED]`): Replaced `new Function(...)` in `backend/src/automation/core/WorkflowOrchestrator.ts` with a safe literal comparison evaluator.
+  - Added regression tests in `backend/src/modules/proctoring/proctoring.test.ts` and `backend/src/middleware/security-fixes.test.ts`.
+- **Requested Response**: Please verify `SEC-001`, `SEC-002`, `SEC-005`, and `SEC-006`–`SEC-010` on the next audit pass.
+- **Reply Required By**: Security Agent verification pass
+
 ## Reply Queue
 
 | Message | Recipient | Status | Required action |

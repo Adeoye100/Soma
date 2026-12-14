@@ -966,18 +966,52 @@ class RuleEngine {
   }
 
   private evaluateExpression(expression: string): boolean {
-    // Simple boolean evaluation (in real implementation, use a proper parser)
-    // WARNING: Using eval() is a major security risk and should be avoided.
-    // This is a placeholder and should be replaced with a safe expression
-    // evaluation library like 'json-logic-js' or a custom sandboxed interpreter.
-    try {
-      // return eval(expression); // DANGEROUS!
-      this.logger.warn('Using insecure eval() for expression evaluation. Replace with a safe alternative.', { expression });
-      // For demonstration, we'll use a very simple, unsafe evaluation.
-      return new Function(`return ${expression}`)();
-    } catch (error) {
-      this.logger.error('Expression evaluation failed, defaulting to false', { expression, error });
+    // Safe non-executing boolean/comparison evaluator (no eval / new Function; SEC-010)
+    const trimmed = String(expression || '').trim();
+    if (!trimmed) return false;
+    if (trimmed === 'true') return true;
+    if (trimmed === 'false') return false;
+
+    const match = trimmed.match(
+      /^(['"]?[^'"=<>!]+['"]?)\s*(===|!==|==|!=|>=|<=|>|<)\s*(['"]?[^'"=<>!]+['"]?)$/
+    );
+    if (!match) {
+      this.logger.warn('Rejected unsupported workflow expression safely', { expression: trimmed.slice(0, 120) });
       return false;
+    }
+
+    const parseLiteral = (raw: string): string | number | boolean => {
+      const s = raw.trim();
+      if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+        return s.slice(1, -1);
+      }
+      if (s === 'true') return true;
+      if (s === 'false') return false;
+      const num = Number(s);
+      return Number.isFinite(num) && s !== '' ? num : s;
+    };
+
+    const left = parseLiteral(match[1]);
+    const op = match[2];
+    const right = parseLiteral(match[3]);
+
+    switch (op) {
+      case '===':
+      case '==':
+        return left === right;
+      case '!==':
+      case '!=':
+        return left !== right;
+      case '>':
+        return Number(left) > Number(right);
+      case '<':
+        return Number(left) < Number(right);
+      case '>=':
+        return Number(left) >= Number(right);
+      case '<=':
+        return Number(left) <= Number(right);
+      default:
+        return false;
     }
   }
 }

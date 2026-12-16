@@ -265,3 +265,20 @@ export const removePinnedQuestion = (id: string): PinnedQuestion[] => {
   deletePinFromServer(id);
   return next;
 };
+
+export const restorePinnedQuestion = (
+  item: PinnedQuestion,
+  atIndex?: number
+): PinnedQuestion[] => {
+  const current = loadPinnedQuestions().filter((existing) => existing.id !== item.id);
+  const insertAt =
+    typeof atIndex === 'number' && atIndex >= 0 && atIndex <= current.length ? atIndex : 0;
+  const next = [
+    ...current.slice(0, insertAt),
+    item,
+    ...current.slice(insertAt),
+  ];
+  savePinnedQuestions(next);
+  pushPinToServer(item);
+  return next;
+};

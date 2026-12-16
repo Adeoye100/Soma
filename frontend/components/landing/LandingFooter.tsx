@@ -93,7 +93,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
       {/* Bottom CTA with optimized login-bg-footer.mp4 backdrop */}
       <section
         ref={sectionRef}
-        className="relative isolate overflow-hidden py-24 sm:py-32 border-t border-border bg-[#000000]"
+        className="relative isolate overflow-hidden py-24 sm:py-32 border-t border-border bg-[#1e1e1c]"
       >
         <div
           className="absolute inset-0 z-0 pointer-events-none overflow-hidden"
@@ -133,20 +133,20 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
             </video>
           )}
           {/* Flat contrast scrim (no background gradient) */}
-          <div className="absolute inset-0 bg-black/55" />
+          <div className="absolute inset-0 bg-[#1e1e1c]/65" />
         </div>
 
         <div ref={ctaRef} className="relative z-10 max-w-6xl mx-auto px-4 sm:px-6">
           <div className="max-w-[680px] mx-auto text-center space-y-6">
             <h2
               data-anime
-              className="text-3xl sm:text-4xl font-heading font-bold text-white text-balance"
+              className="text-3xl sm:text-4xl font-heading font-bold text-[#d8cbbc] text-balance"
             >
               Ready to test yourself on your own notes?
             </h2>
             <p
               data-anime
-              className="text-base text-white/80 leading-relaxed text-pretty max-w-xl mx-auto"
+              className="text-base text-[#d8cbbc]/85 leading-relaxed text-pretty max-w-xl mx-auto"
             >
               Upload your first document and generate a practice quiz in under a minute.
             </p>
@@ -155,7 +155,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                 ref={startBtnRef}
                 type="button"
                 onClick={handleStart}
-                className="inline-flex items-center px-6 py-3 rounded-none border border-white bg-white text-black text-base font-semibold transition-[background-color,transform] hover:bg-zinc-200 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-black"
+                className="inline-flex items-center px-6 py-3 rounded-none border border-[#d8cbbc] bg-[#d8cbbc] text-[#1e1e1c] text-base font-semibold transition-[background-color,transform] hover:bg-[#e2d7ca] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#d8cbbc] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1e1e1c]"
                 style={{
                   transitionDuration: '700ms',
                   transitionTimingFunction: 'cubic-bezier(0.32, 0.72, 0, 1)',
@@ -191,7 +191,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => onScrollToSection('how-it-works')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     How it works
                   </button>
@@ -200,7 +200,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => onScrollToSection('features')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Features
                   </button>
@@ -209,7 +209,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => onScrollToSection('exam-modes')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Exam modes
                   </button>
@@ -218,7 +218,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => onScrollToSection('faq')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     FAQ
                   </button>
@@ -234,7 +234,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => navigate('/login')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Sign in
                   </button>
@@ -243,7 +243,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={handleStart}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Create account
                   </button>
@@ -259,7 +259,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => setLegalModal('privacy')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Privacy policy
                   </button>
@@ -268,7 +268,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                   <button
                     type="button"
                     onClick={() => setLegalModal('terms')}
-                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white rounded-none"
+                    className="hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none"
                   >
                     Terms of service
                   </button>
@@ -311,7 +311,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                 <button
                   type="button"
                   onClick={() => setLegalModal(null)}
-                  className="rounded-none p-1 text-text-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white border border-transparent"
+                  className="rounded-none p-1 text-text-2 hover:text-text-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring border border-transparent"
                   aria-label="Close"
                 >
                   <X className="size-4" aria-hidden="true" />
@@ -363,7 +363,7 @@ export const LandingFooter: React.FC<LandingFooterProps> = ({ onScrollToSection 
                 <button
                   type="button"
                   onClick={() => setLegalModal(null)}
-                  className="px-4 py-2 rounded-none bg-cobalt text-white text-sm font-semibold hover:bg-cobalt-mid transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cobalt"
+                  className="px-4 py-2 rounded-none bg-primary text-primary-foreground text-sm font-semibold hover:opacity-90 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
                   Close
                 </button>

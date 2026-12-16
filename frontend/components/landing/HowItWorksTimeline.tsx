@@ -2,6 +2,7 @@ import React from 'react';
 import { Upload, Settings, Timer, CheckSquare } from 'lucide-react';
 import { useAnimeEntrance } from './useAnimeEntrance';
 import { useTactile3DTilt } from '../../utils/animeMotion';
+import { SpotlightCard } from '@/components/ui/motion-primitives';
 
 const STEPS = [
   {
@@ -35,29 +36,31 @@ function StepCard({ step }: { step: (typeof STEPS)[number] }) {
   const Icon = step.icon;
 
   return (
-    <div
+    <SpotlightCard
       ref={cardRef}
       data-anime
-      className="rounded-none border border-border bg-surface-1/80 backdrop-blur-sm p-6 flex flex-col gap-4 transition-all duration-300 hover:border-zinc-500 hover:shadow-md"
+      className="rounded-none border border-border bg-surface-1/80 backdrop-blur-sm p-6 transition-[border-color] duration-200 ease-ui hover:border-primary/50"
     >
-      {/* Step number + icon */}
-      <div className="flex items-center justify-between">
-        <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center">
-          <Icon className="size-4 text-white" aria-hidden="true" />
+      <div className="flex flex-col gap-4 h-full">
+        {/* Step number + icon */}
+        <div className="flex items-center justify-between">
+          <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center">
+            <Icon className="size-4 text-text-1" aria-hidden="true" />
+          </div>
+          <span className="font-mono text-xs font-bold text-text-1" aria-label={`Step ${step.number}`}>
+            {step.number}
+          </span>
         </div>
-        <span className="font-mono text-xs font-bold text-white" aria-label={`Step ${step.number}`}>
-          {step.number}
-        </span>
-      </div>
 
-      {/* Content */}
-      <div>
-        <h3 className="text-base font-heading font-bold text-text-1 mb-2">
-          {step.title}
-        </h3>
-        <p className="text-sm text-text-2 leading-relaxed">{step.body}</p>
+        {/* Content */}
+        <div>
+          <h3 className="text-base font-heading font-bold text-text-1 mb-2">
+            {step.title}
+          </h3>
+          <p className="text-sm text-text-2 leading-relaxed">{step.body}</p>
+        </div>
       </div>
-    </div>
+    </SpotlightCard>
   );
 }
 

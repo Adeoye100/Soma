@@ -4,9 +4,10 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { Loader2 } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useMagneticHover } from "../../../utils/animeMotion"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-none text-sm font-medium font-sans transition-[color,background-color,border-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none touch-manipulation [@media(pointer:coarse)]:min-h-10 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-none text-sm font-medium font-sans transition-[color,background-color,border-color,transform] duration-150 ease-ui active:scale-[0.97] motion-reduce:transform-none touch-manipulation [@media(pointer:coarse)]:min-h-10 disabled:pointer-events-none disabled:opacity-45 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 border focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background",
   {
     variants: {
       variant: {
@@ -43,6 +44,8 @@ export interface ButtonProps
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
   loading?: boolean
+  magnetic?: boolean
+  magneticStrength?: number
 }
 
 function Button({
@@ -51,10 +54,27 @@ function Button({
   size = "default",
   asChild = false,
   loading = false,
+  magnetic = false,
+  magneticStrength = 5,
   disabled,
   children,
+  ref,
   ...props
 }: ButtonProps) {
+  const magneticRef = useMagneticHover<HTMLButtonElement>({
+    strength: magneticStrength,
+    disabled: !magnetic || Boolean(disabled || loading),
+  })
+
+  const setRefs = (node: HTMLButtonElement | null) => {
+    ;(magneticRef as React.MutableRefObject<HTMLButtonElement | null>).current = node
+    if (typeof ref === "function") {
+      ref(node)
+    } else if (ref && "current" in ref) {
+      ;(ref as React.MutableRefObject<HTMLButtonElement | null>).current = node
+    }
+  }
+
   if (asChild) {
     return (
       <Slot
@@ -72,6 +92,7 @@ function Button({
 
   return (
     <button
+      ref={setRefs}
       data-slot="button"
       data-variant={variant}
       data-size={size}

@@ -32,6 +32,7 @@ import {
   loadUploadedFiles,
   computeActiveStreakFromDateMap,
 } from '../../utils/studyStreak';
+import { AnimatedNumber, SpotlightCard } from '@/components/ui/motion-primitives';
 
 interface Page2AnalyticsProps {
   history: ExamResult[];
@@ -776,70 +777,80 @@ export const Page2Analytics: React.FC<Page2AnalyticsProps> = ({ history, userId 
           {/* Streak Counter Pill */}
           <div className="flex items-center gap-3 h-9 px-3 bg-surface-2 border border-border">
             <Flame className="size-4 text-text-1 shrink-0" aria-hidden="true" />
-            <span className="text-xs font-semibold tabular-nums text-text-1 whitespace-nowrap">
-              {currentStreak} {currentStreak === 1 ? 'Day' : 'Days'} Active Streak
-            </span>
+            <AnimatedNumber
+              value={currentStreak}
+              suffix={currentStreak === 1 ? ' Day Active Streak' : ' Days Active Streak'}
+              className="text-xs font-semibold tabular-nums text-text-1 whitespace-nowrap"
+            />
           </div>
         </div>
       </div>
 
       {/* KPI Stats Grid */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Average Accuracy</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
-            {stats.totalExams > 0 ? `${stats.averageScore}%` : '--'}
-          </span>
-          <span className="text-[11px] text-text-2 flex items-center gap-1 tabular-nums">
-            {stats.accuracyDelta !== null ? (
-              <>
-                {stats.accuracyDelta >= 0 ? (
-                  <TrendingUp className="size-3 text-text-1" aria-hidden="true" />
-                ) : (
-                  <TrendingDown className="size-3 text-text-2" aria-hidden="true" />
-                )}
+        <SpotlightCard className="p-4 bg-surface-1 border border-border transition-[border-color] duration-200 hover:border-primary/40">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-mono text-text-3 uppercase">Average Accuracy</span>
+            <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
+              {stats.totalExams > 0 ? <AnimatedNumber value={stats.averageScore} suffix="%" /> : '--'}
+            </span>
+            <span className="text-[11px] text-text-2 flex items-center gap-1 tabular-nums">
+              {stats.accuracyDelta !== null ? (
+                <>
+                  {stats.accuracyDelta >= 0 ? (
+                    <TrendingUp className="size-3 text-text-1" aria-hidden="true" />
+                  ) : (
+                    <TrendingDown className="size-3 text-text-2" aria-hidden="true" />
+                  )}
+                  <span>
+                    {stats.accuracyDelta >= 0 ? '+' : ''}
+                    {stats.accuracyDelta}% vs earlier
+                  </span>
+                </>
+              ) : (
                 <span>
-                  {stats.accuracyDelta >= 0 ? '+' : ''}
-                  {stats.accuracyDelta}% vs earlier
+                  {stats.totalExams === 1
+                    ? '1 more exam for trend'
+                    : 'No completed exams yet'}
                 </span>
-              </>
-            ) : (
-              <span>
-                {stats.totalExams === 1
-                  ? '1 more exam for trend'
-                  : 'No completed exams yet'}
-              </span>
-            )}
-          </span>
-        </div>
+              )}
+            </span>
+          </div>
+        </SpotlightCard>
 
-        <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Questions</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
-            {stats.totalQuestions}
-          </span>
-          <span className="text-[11px] text-text-2 tabular-nums">
-            Across {stats.totalExams} completed {stats.totalExams === 1 ? 'exam' : 'exams'}
-          </span>
-        </div>
+        <SpotlightCard className="p-4 bg-surface-1 border border-border transition-[border-color] duration-200 hover:border-primary/40">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-mono text-text-3 uppercase">Questions</span>
+            <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
+              <AnimatedNumber value={stats.totalQuestions} />
+            </span>
+            <span className="text-[11px] text-text-2 tabular-nums">
+              Across {stats.totalExams} completed {stats.totalExams === 1 ? 'exam' : 'exams'}
+            </span>
+          </div>
+        </SpotlightCard>
 
-        <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Study Time</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
-            {formatDuration(stats.totalDeliberationSeconds)}
-          </span>
-          <span className="text-[11px] text-text-2">Total exam time</span>
-        </div>
+        <SpotlightCard className="p-4 bg-surface-1 border border-border transition-[border-color] duration-200 hover:border-primary/40">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-mono text-text-3 uppercase">Study Time</span>
+            <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
+              {formatDuration(stats.totalDeliberationSeconds)}
+            </span>
+            <span className="text-[11px] text-text-2">Total exam time</span>
+          </div>
+        </SpotlightCard>
 
-        <div className="p-4 bg-surface-1 border border-border flex flex-col gap-1">
-          <span className="text-[11px] font-mono text-text-3 uppercase">Best Score</span>
-          <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
-            {stats.totalExams > 0 ? `${stats.bestScore}%` : '--'}
-          </span>
-          <span className="text-[11px] text-text-2 truncate">
-            {stats.bestExamTitle ? stats.bestExamTitle : 'No exams yet'}
-          </span>
-        </div>
+        <SpotlightCard className="p-4 bg-surface-1 border border-border transition-[border-color] duration-200 hover:border-primary/40">
+          <div className="flex flex-col gap-1">
+            <span className="text-[11px] font-mono text-text-3 uppercase">Best Score</span>
+            <span className="text-2xl sm:text-3xl font-semibold font-mono tabular-nums text-text-1">
+              {stats.totalExams > 0 ? <AnimatedNumber value={stats.bestScore} suffix="%" /> : '--'}
+            </span>
+            <span className="text-[11px] text-text-2 truncate">
+              {stats.bestExamTitle ? stats.bestExamTitle : 'No exams yet'}
+            </span>
+          </div>
+        </SpotlightCard>
       </div>
 
       {/* 52-Week Real Contribution Heatmap & Study Activity Timeline */}

@@ -121,7 +121,7 @@ export const LoginBackdrop: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#000000]"
+      className="fixed inset-0 z-0 pointer-events-none overflow-hidden bg-[#1e1e1c]"
       aria-hidden="true"
       data-testid="login-backdrop"
       data-active-index={activeIndex}
@@ -161,7 +161,7 @@ export const LoginBackdrop: React.FC = () => {
       </picture>
 
       {/* Flat contrast scrim (no CSS background gradient) */}
-      <div className="absolute inset-0 bg-black/60" />
+      <div className="absolute inset-0 bg-[#1e1e1c]/65" />
     </div>
   );
 };

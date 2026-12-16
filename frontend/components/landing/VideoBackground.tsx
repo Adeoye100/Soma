@@ -157,21 +157,21 @@ export const VideoBackground: React.FC = () => {
           background: `
             radial-gradient(ellipse 85% 65% at 50% 38%,
               transparent 0%,
-              rgba(14,16,21,0.42) 100%
+              rgba(30,30,28,0.48) 100%
             ),
             linear-gradient(180deg,
-              rgba(14,16,21,0.28) 0%,
+              rgba(30,30,28,0.34) 0%,
               transparent 32%,
               transparent 52%,
-              rgba(14,16,21,0.80) 100%
+              rgba(30,30,28,0.88) 100%
             ),
-            rgba(14,16,21,0.60)
+            rgba(30,30,28,0.66)
           `,
         }}
       />
 
       {/*
-        Light-mode scrim: warm alabaster overlay.
+        Light-mode scrim: warm parchment (#d8cbbc) overlay.
         Activated via .light & .light-scrim and [data-theme=light] in index.css.
       */}
       <div
@@ -180,14 +180,14 @@ export const VideoBackground: React.FC = () => {
           background: `
             radial-gradient(ellipse 85% 65% at 50% 38%,
               transparent 0%,
-              rgba(250,248,245,0.52) 100%
+              rgba(216,203,188,0.58) 100%
             ),
             linear-gradient(180deg,
-              rgba(250,248,245,0.32) 0%,
+              rgba(216,203,188,0.42) 0%,
               transparent 38%,
-              rgba(250,248,245,0.72) 100%
+              rgba(216,203,188,0.82) 100%
             ),
-            rgba(250,248,245,0.65)
+            rgba(216,203,188,0.72)
           `,
         }}
       />

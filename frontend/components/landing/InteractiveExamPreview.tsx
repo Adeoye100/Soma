@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { FileText, Clock, CheckCircle, XCircle } from 'lucide-react';
 import { useTactile3DTilt } from '../../utils/animeMotion';
+import { DirectionalSlide, SlidingTabIndicator, SpotlightCard } from '@/components/ui/motion-primitives';
 
 type TabId = 'source' | 'session' | 'review';
 
@@ -72,7 +73,7 @@ function SourceTab() {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 pb-2 border-b border-border">
-        <FileText className="size-3.5 text-zinc-300 shrink-0" aria-hidden="true" />
+        <FileText className="size-3.5 text-text-2 shrink-0" aria-hidden="true" />
         <span className="text-xs font-medium text-text-1">
           SEN 203: Database Management Systems
         </span>
@@ -81,10 +82,10 @@ function SourceTab() {
       {SOURCE_CHUNKS.map((chunk) => (
         <div
           key={chunk.index}
-          className="rounded-none border border-border bg-surface-2 p-3 transition-colors duration-200 hover:border-zinc-500"
+          className="rounded-none border border-border bg-surface-2 p-3 transition-colors duration-200 hover:border-primary/50"
         >
           <div className="flex items-start gap-2.5">
-            <span className="font-mono text-[10px] text-zinc-400 font-semibold shrink-0 mt-0.5 w-6">
+            <span className="font-mono text-[10px] text-text-3 font-semibold shrink-0 mt-0.5 w-6">
               {chunk.index}
             </span>
             <div>
@@ -141,7 +142,7 @@ function SessionTab() {
           <span>Question 7 of 20</span>
         </div>
         <div
-          className="flex items-center gap-1 px-2 py-0.5 rounded-none bg-surface-2 border border-border text-xs font-semibold text-white"
+          className="flex items-center gap-1 px-2 py-0.5 rounded-none bg-surface-2 border border-border text-xs font-semibold text-text-1"
           aria-label="Time remaining"
           aria-live="off"
         >
@@ -153,7 +154,7 @@ function SessionTab() {
 
       <div className="h-1 w-full rounded-none bg-surface-3 overflow-hidden border border-border">
         <div
-          className="h-full rounded-none bg-white transition-all duration-700"
+          className="h-full rounded-none bg-primary transition-all duration-700"
           style={{ width: '35%' }}
         />
       </div>
@@ -173,9 +174,9 @@ function SessionTab() {
             const showResult = revealed && isSelected;
             const isShaking = shakingId === opt.id;
 
-            let ring = 'border-border bg-surface-2 hover:border-zinc-500';
-            if (isSelected && opt.correct) ring = 'border-white bg-zinc-800 text-white shadow-sm';
-            if (isSelected && !opt.correct) ring = 'border-zinc-500 bg-zinc-900 text-zinc-300';
+            let ring = 'border-border bg-surface-2 hover:border-primary/50';
+            if (isSelected && opt.correct) ring = 'border-primary bg-surface-3 text-text-1 shadow-sm';
+            if (isSelected && !opt.correct) ring = 'border-border bg-surface-1 text-text-2';
 
             return (
               <motion.button
@@ -186,7 +187,7 @@ function SessionTab() {
                 onClick={() => handleSelect(opt)}
                 animate={isShaking ? { x: [0, -5, 5, -3, 3, 0] } : { x: 0 }}
                 transition={{ duration: 0.3 }}
-                className={`w-full text-left rounded-none border px-3 py-2.5 text-xs transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-1 focus-visible:ring-offset-base active:scale-[0.99] ${ring}`}
+                className={`w-full text-left rounded-none border px-3 py-2.5 text-xs transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-base active:scale-[0.99] ${ring}`}
               >
                 <div className="flex items-start gap-2.5">
                   <span className="font-mono text-[10px] text-text-3 uppercase font-semibold w-3 mt-0.5 shrink-0">
@@ -196,9 +197,9 @@ function SessionTab() {
                   {showResult && (
                     <span className="shrink-0 mt-0.5">
                       {opt.correct ? (
-                        <CheckCircle className="size-3.5 text-white" aria-label="Correct" />
+                        <CheckCircle className="size-3.5 text-text-1" aria-label="Correct" />
                       ) : (
-                        <XCircle className="size-3.5 text-zinc-400" aria-label="Incorrect" />
+                        <XCircle className="size-3.5 text-text-2" aria-label="Incorrect" />
                       )}
                     </span>
                   )}
@@ -214,7 +215,7 @@ function SessionTab() {
           <button
             type="button"
             onClick={handleReset}
-            className="text-[11px] text-text-2 hover:text-white underline underline-offset-2 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 rounded-none border border-transparent px-2 py-0.5"
+            className="text-[11px] text-text-2 hover:text-text-1 underline underline-offset-2 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring rounded-none border border-transparent px-2 py-0.5"
           >
             Reset
           </button>
@@ -231,10 +232,10 @@ function ReviewTab() {
       <div className="rounded-none border border-border bg-surface-2 p-3">
         <div className="flex items-center justify-between mb-2">
           <span className="text-xs font-semibold text-text-1">Written response score</span>
-          <span className="font-mono text-sm font-bold text-white tabular-nums">0.85 / 1.0</span>
+          <span className="font-mono text-sm font-bold text-text-1 tabular-nums">0.85 / 1.0</span>
         </div>
         <div className="h-1.5 w-full rounded-none bg-surface-3 overflow-hidden border border-border">
-          <div className="h-full rounded-none bg-white" style={{ width: '85%' }} />
+          <div className="h-full rounded-none bg-primary" style={{ width: '85%' }} />
         </div>
       </div>
 
@@ -249,8 +250,8 @@ function ReviewTab() {
       </div>
 
       {/* Canonical answer */}
-      <div className="rounded-none border border-zinc-600 bg-zinc-900/90 p-3 space-y-1.5">
-        <p className="text-[10px] font-semibold text-zinc-300 uppercase tracking-wide">Model answer</p>
+      <div className="rounded-none border border-primary/40 bg-surface-2 p-3 space-y-1.5">
+        <p className="text-[10px] font-semibold text-text-2 uppercase tracking-wide">Model answer</p>
         <p className="text-xs text-text-1 leading-relaxed">
           A B-Tree index achieves O(log n) lookup complexity. The tree is kept balanced across
           insertions and deletions, so height grows logarithmically with n. Missing from your
@@ -263,7 +264,7 @@ function ReviewTab() {
         <p className="text-[10px] font-semibold text-text-3 uppercase tracking-wide">
           Source excerpt (page 12)
         </p>
-        <blockquote className="text-xs text-text-2 leading-relaxed border-l-2 border-white pl-2.5">
+        <blockquote className="text-xs text-text-2 leading-relaxed border-l-2 border-primary pl-2.5">
           "A B-Tree index stores keys in a balanced tree so lookups, insertions, and deletions
           all run in O(log n) time. PostgreSQL uses B-Trees for primary key constraints by
           default."
@@ -275,60 +276,73 @@ function ReviewTab() {
 
 export const InteractiveExamPreview: React.FC = () => {
   const [activeTab, setActiveTab] = useState<TabId>('source');
+  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
   const cardRef = useTactile3DTilt<HTMLDivElement>({ maxTilt: 3.5, scale: 1.01 });
 
+  const handleTabChange = (nextTab: TabId) => {
+    if (nextTab === activeTab) return;
+    const prevIdx = TABS.findIndex((t) => t.id === activeTab);
+    const nextIdx = TABS.findIndex((t) => t.id === nextTab);
+    setSlideDirection(nextIdx >= prevIdx ? 1 : -1);
+    setActiveTab(nextTab);
+  };
+
   return (
-    <div
+    <SpotlightCard
       ref={cardRef}
-      className="w-full max-w-md mx-auto rounded-none border border-zinc-700/80 bg-surface-1 overflow-hidden shadow-lg transition-all duration-300 hover:border-zinc-500"
+      className="w-full max-w-md mx-auto rounded-none border border-border bg-surface-1 transition-[border-color] duration-200 ease-ui hover:border-primary/50"
       aria-label="Interactive product preview"
     >
-      {/* Tab bar */}
+      {/* Tab bar with shared spring sliding indicator */}
       <div
-        className="flex border-b border-border bg-surface-2"
+        className="relative flex border-b border-border bg-surface-2"
         role="tablist"
         aria-label="Preview tabs"
       >
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.id}
-            aria-controls={`tab-panel-${tab.id}`}
-            id={`tab-${tab.id}`}
-            onClick={() => setActiveTab(tab.id)}
-            className={`flex-1 py-2.5 px-2 text-xs font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-white border-b-2 border-t-0 border-l-0 border-r-0 ${
-              activeTab === tab.id
-                ? 'border-b-white text-white font-semibold bg-surface-1'
-                : 'border-b-transparent text-text-2 hover:text-text-1 hover:bg-surface-1/50'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        {TABS.map((tab) => {
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              aria-controls={`tab-panel-${tab.id}`}
+              id={`tab-${tab.id}`}
+              onClick={() => handleTabChange(tab.id)}
+              className={`relative flex-1 py-2.5 px-2 text-xs font-medium transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-inset focus-visible:ring-2 focus-visible:ring-ring border-0 ${
+                isActive
+                  ? 'text-text-1 font-semibold'
+                  : 'text-text-2 hover:text-text-1'
+              }`}
+            >
+              {isActive && (
+                <SlidingTabIndicator
+                  layoutId="landing-preview-tab-indicator"
+                  className="bg-surface-1 border-b-2 border-primary"
+                />
+              )}
+              <span className="relative z-10">{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
-      {/* Tab content */}
-      <div className="p-4">
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={activeTab}
+      {/* Direction-aware sliding tab content */}
+      <div className="p-4 overflow-hidden">
+        <DirectionalSlide slideKey={activeTab} direction={slideDirection} distance={22}>
+          <div
             id={`tab-panel-${activeTab}`}
             role="tabpanel"
             aria-labelledby={`tab-${activeTab}`}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
           >
             {activeTab === 'source' && <SourceTab />}
             {activeTab === 'session' && <SessionTab />}
             {activeTab === 'review' && <ReviewTab />}
-          </motion.div>
-        </AnimatePresence>
+          </div>
+        </DirectionalSlide>
       </div>
-    </div>
+    </SpotlightCard>
   );
 };
 

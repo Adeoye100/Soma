@@ -13,6 +13,7 @@ import {
 import { DashboardView } from './types';
 import ThemeToggle from '../ThemeToggle';
 import AppIcon from '../AppIcon';
+import { SlidingTabIndicator } from '@/components/ui/motion-primitives';
 
 interface SidebarProps {
   currentView: DashboardView;
@@ -140,20 +141,21 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectView(item.id)}
-                  className={`w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
+                  className={`relative w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-[color,border-color,background-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
-                      ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
+                      ? 'text-primary-foreground border-primary font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  {isActive && <SlidingTabIndicator layoutId="sidebar-active-indicator" />}
+                  <Icon className="relative z-10 size-4 shrink-0" />
                   {!collapsed && (
-                    <span className="truncate flex-1 text-left">{item.label}</span>
+                    <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
                   )}
                   {!collapsed && item.badge && (
                     <span
-                      className={`text-[9px] font-mono px-1.5 py-0.5 rounded-none uppercase ${
+                      className={`relative z-10 text-[9px] font-mono px-1.5 py-0.5 rounded-none uppercase ${
                         isActive
                           ? 'bg-primary-foreground text-primary'
                           : 'bg-surface-3 text-text-2 border border-border'
@@ -196,16 +198,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   onClick={() => onSelectView(item.id)}
-                  className={`w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
+                  className={`relative w-full h-9 flex items-center gap-3 px-3 text-sm font-medium transition-[color,border-color,background-color,transform] duration-150 ease-ui active:scale-[0.98] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-none border touch-manipulation ${
                     isActive
-                      ? 'bg-primary text-primary-foreground border-primary shadow-sm font-semibold'
+                      ? 'text-primary-foreground border-primary font-semibold'
                       : 'text-text-2 hover:text-text-1 hover:bg-surface-2/70 border-transparent hover:border-border'
                   } ${collapsed ? 'justify-center px-0' : ''}`}
                   aria-current={isActive ? 'page' : undefined}
                 >
-                  <Icon className="size-4 shrink-0" />
+                  {isActive && <SlidingTabIndicator layoutId="sidebar-active-indicator" />}
+                  <Icon className="relative z-10 size-4 shrink-0" />
                   {!collapsed && (
-                    <span className="truncate flex-1 text-left">{item.label}</span>
+                    <span className="relative z-10 truncate flex-1 text-left">{item.label}</span>
                   )}
                 </button>
 

@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { User } from '@supabase/supabase-js';
-import { Menu, X, Sparkles, BookOpen } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import { Sidebar } from './Sidebar';
 import { Page1Studio } from './Page1Studio';
 import { Page2Analytics } from './Page2Analytics';
@@ -9,6 +9,9 @@ import { Page4Library } from './Page4Library';
 import { DashboardView, UploadedFileRecord } from './types';
 import { ExamConfig, ExamResult, Question } from '../../types';
 import AppIcon from '../AppIcon';
+import { DirectionalSlide } from '@/components/ui/motion-primitives';
+
+const VIEW_ORDER: DashboardView[] = ['studio', 'analytics', 'history', 'library'];
 
 interface DashboardLayoutProps {
   user: User;
@@ -37,7 +40,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 }) => {
   const [internalView, setInternalView] = useState<DashboardView>('studio');
   const currentView = activeView ?? internalView;
+  const prevViewRef = useRef<DashboardView>(currentView);
+  const [viewDirection, setViewDirection] = useState<1 | -1>(1);
   const setCurrentView = (next: DashboardView) => {
+    const prevIdx = VIEW_ORDER.indexOf(prevViewRef.current);
+    const nextIdx = VIEW_ORDER.indexOf(next);
+    if (prevIdx !== -1 && nextIdx !== -1 && nextIdx !== prevIdx) {
+      setViewDirection(nextIdx > prevIdx ? 1 : -1);
+    }
+    prevViewRef.current = next;
     setInternalView(next);
     if (onSelectView) {
       onSelectView(next);
@@ -90,7 +101,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       {/* Mobile Drawer Navigation Backdrop */}
       {mobileMenuOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/70 backdrop-blur-sm md:hidden"
+          className="fixed inset-0 z-40 bg-[#1e1e1c]/70 backdrop-blur-sm md:hidden"
           onClick={() => setMobileMenuOpen(false)}
         />
       )}
@@ -148,35 +159,42 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </button>
         </header>
 
-        {/* Scrollable View Container (Shifted to center for studio view) */}
+        {/* Scrollable View Container with direction-aware slide transitions */}
         <main
-          className={`flex-1 overflow-y-auto p-3 sm:p-6 md:p-8 flex flex-col ${
+          className={`flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-6 md:p-8 flex flex-col ${
             currentView === 'studio' ? 'justify-center items-center' : ''
           }`}
         >
-          {currentView === 'studio' && (
-            <Page1Studio
-              key={`studio-${studioVisitKey}`}
-              user={user}
-              onExamStart={onExamStart}
-              onFileUploaded={handleFileUploaded}
-              initialMaterial={studioSeed ?? undefined}
-            />
-          )}
+          <DirectionalSlide
+            slideKey={currentView}
+            direction={viewDirection}
+            distance={20}
+            className={currentView === 'studio' ? 'w-full flex flex-col items-center' : 'w-full'}
+          >
+            {currentView === 'studio' && (
+              <Page1Studio
+                key={`studio-${studioVisitKey}`}
+                user={user}
+                onExamStart={onExamStart}
+                onFileUploaded={handleFileUploaded}
+                initialMaterial={studioSeed ?? undefined}
+              />
+            )}
 
-          {currentView === 'analytics' && <Page2Analytics history={history} userId={user.id} />}
+            {currentView === 'analytics' && <Page2Analytics history={history} userId={user.id} />}
 
-          {currentView === 'history' && (
-            <Page3History
-              userId={user.id}
-              history={history}
-              onViewResult={onViewResult}
-              onClearHistory={onClearHistory}
-              onStartNewExam={handleStartExamFromTopicOrFile}
-            />
-          )}
+            {currentView === 'history' && (
+              <Page3History
+                userId={user.id}
+                history={history}
+                onViewResult={onViewResult}
+                onClearHistory={onClearHistory}
+                onStartNewExam={handleStartExamFromTopicOrFile}
+              />
+            )}
 
-          {currentView === 'library' && <Page4Library userId={user.id} />}
+            {currentView === 'library' && <Page4Library userId={user.id} />}
+          </DirectionalSlide>
         </main>
       </div>
     </div>

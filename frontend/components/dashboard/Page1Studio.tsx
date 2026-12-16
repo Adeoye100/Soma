@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
 import { useAuth as useClerkAuth } from '@clerk/react';
+import { AnimatePresence, motion, Reorder } from 'framer-motion';
 import {
   Upload,
   FileText,
@@ -14,7 +15,8 @@ import {
   Info,
   LoaderCircle,
   ShieldCheck,
-  ShieldOff
+  ShieldOff,
+  GripVertical
 } from 'lucide-react';
 import { ExamConfig, ExamType, Difficulty, TimeIntensity, Material, Question } from '../../types';
 import { generateExam, getDailyExamQuota, DailyExamQuota } from '../../services/geminiService';
@@ -30,6 +32,8 @@ import { humanizeError } from '../../utils/errorMessages';
 import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
+import { useMagneticHover } from '../../utils/animeMotion';
+import { LAYOUT_SPRING, UI_EASE_OUT, UndoToast, UndoToastItem } from '@/components/ui/motion-primitives';
 
 interface Page1StudioProps {
   user: User;
@@ -192,6 +196,8 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [undoToast, setUndoToast] = useState<UndoToastItem | null>(null);
+  const launchBtnRef = useMagneticHover<HTMLButtonElement>({ strength: 5 });
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractingFileName, setExtractingFileName] = useState<string | null>(null);
   const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
@@ -451,7 +457,23 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   };
 
   const handleRemoveMaterial = (idx: number) => {
+    const removed = materials[idx];
     setMaterials(prev => prev.filter((_, i) => i !== idx));
+    if (removed) {
+      setUndoToast({
+        id: `remove-material-${Date.now()}-${idx}`,
+        message: `Removed "${removed.name}"`,
+        actionLabel: 'Undo',
+        durationMs: 5000,
+        onUndo: () => {
+          setMaterials(prev => {
+            if (prev.some(item => item === removed)) return prev;
+            const insertAt = Math.min(idx, prev.length);
+            return [...prev.slice(0, insertAt), removed, ...prev.slice(insertAt)];
+          });
+        },
+      });
+    }
   };
 
   const handleLaunchExam = async (e?: React.FormEvent) => {
@@ -559,18 +581,37 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
 
       {/* Conversational AI Prompt / Study Launcher Card */}
       <div
-        className={`w-full rounded-none bg-surface-1 border transition-colors duration-200 p-4 sm:p-5 shadow-sm ${
+        className={`relative w-full rounded-none bg-surface-1 border transition-[border-color,background-color,transform] duration-200 ease-ui p-4 sm:p-5 ${
           isDragging
-            ? 'border-foreground bg-surface-2'
+            ? 'border-primary bg-surface-2 scale-[1.01]'
             : 'border-border'
         }`}
         onDragOver={(e) => {
           e.preventDefault();
           setIsDragging(true);
         }}
-        onDragLeave={() => setIsDragging(false)}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setIsDragging(false);
+          }
+        }}
         onDrop={handleDrop}
       >
+        <AnimatePresence>
+          {isDragging && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15, ease: UI_EASE_OUT }}
+              className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center gap-2 border-2 border-dashed border-primary bg-surface-2/95 backdrop-blur-xs"
+            >
+              <Upload className="size-6 text-text-1" aria-hidden="true" />
+              <p className="text-sm font-semibold text-text-1">Drop study files to attach</p>
+              <p className="text-[11px] font-mono text-text-2">PDF, DOCX, TXT, MD, PNG, JPG, WEBP</p>
+            </motion.div>
+          )}
+        </AnimatePresence>
         <form onSubmit={handleLaunchExam} className="flex flex-col gap-3">
           {initialMaterial && (
             <div className="flex items-center gap-2 border-b border-border pb-2 text-[11px] font-mono text-text-3" role="status" aria-live="polite">
@@ -601,61 +642,82 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             />
           </div>
 
-          {/* Attached Files List Chips */}
+          {/* Attached Files List Chips (Drag-and-drop reorderable) */}
           {materials.length > 0 && (
             <div className="flex flex-col gap-2 pt-2 border-t border-border">
               <div className="flex items-center justify-between text-[11px] font-mono text-text-3">
-                <span>Attached materials</span>
+                <span>
+                  Attached materials{materials.length > 1 ? ' · Drag to reorder' : ''}
+                </span>
                 <span>
                   {maxMaterials !== null
                     ? `${materials.length}/${maxMaterials} files`
                     : `${materials.length} ${materials.length === 1 ? 'file' : 'files'} attached`}
                 </span>
               </div>
-              <div className="flex flex-wrap gap-2">
-                {materials.map((mat, idx) => {
-                  const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
-                  const metadataTitle = [
-                    mat.method ? `Method: ${mat.method}` : null,
-                    typeof mat.confidence === 'number' ? `Confidence: ${Math.round(mat.confidence * 100)}%` : null,
-                    mat.pages && mat.pages > 1 ? `Pages: ${mat.pages}` : null,
-                    mat.warnings?.length ? mat.warnings.join(' ') : null,
-                  ].filter(Boolean).join(' | ');
+              <Reorder.Group
+                axis="x"
+                values={materials}
+                onReorder={setMaterials}
+                className="flex flex-wrap gap-2"
+                aria-label="Attached study materials"
+              >
+                <AnimatePresence initial={false}>
+                  {materials.map((mat, idx) => {
+                    const usesOcr = Boolean(mat.method && (mat.method.includes('ocr') || mat.method.includes('vision') || mat.method.includes('scanned')));
+                    const metadataTitle = [
+                      mat.method ? `Method: ${mat.method}` : null,
+                      typeof mat.confidence === 'number' ? `Confidence: ${Math.round(mat.confidence * 100)}%` : null,
+                      mat.pages && mat.pages > 1 ? `Pages: ${mat.pages}` : null,
+                      mat.warnings?.length ? mat.warnings.join(' ') : null,
+                    ].filter(Boolean).join(' | ');
 
-                  return (
-                    <div
-                      key={idx}
-                      className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 border border-border text-text-1"
-                      title={metadataTitle || undefined}
-                    >
-                      <FileText className="size-3 text-text-2" />
-                      <span className="truncate max-w-[180px]">{mat.name}</span>
-                      {usesOcr && (
-                        <span className="font-mono text-[10px] text-text-2">
-                          [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
-                        </span>
-                      )}
-                      {usesOcr && typeof mat.confidence === 'number' && (
-                        <span className="font-mono text-[10px] text-text-3">
-                          {Math.round(mat.confidence * 100)}%
-                        </span>
-                      )}
-                      {mat.warnings && mat.warnings.length > 0 && (
-                        <span className="font-mono text-[10px] text-text-3">[WARNING]</span>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveMaterial(idx)}
-                        className="inline-flex size-5 items-center justify-center text-text-3 hover:text-text-1 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        title="Remove file"
-                        aria-label={`Remove ${mat.name}`}
+                    return (
+                      <Reorder.Item
+                        key={`${mat.name}-${mat.content.length}`}
+                        value={mat}
+                        layout
+                        initial={{ opacity: 0, scale: 0.94 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        exit={{ opacity: 0, scale: 0.94 }}
+                        whileDrag={{ scale: 1.04, zIndex: 20 }}
+                        transition={LAYOUT_SPRING}
+                        className="flex items-center gap-1.5 px-2.5 py-1 text-xs bg-surface-2 border border-border text-text-1 cursor-grab active:cursor-grabbing select-none"
+                        title={metadataTitle || undefined}
                       >
-                        <X className="size-3" aria-hidden="true" />
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+                        {materials.length > 1 && (
+                          <GripVertical className="size-3 text-text-3 shrink-0" aria-hidden="true" />
+                        )}
+                        <FileText className="size-3 text-text-2 shrink-0" />
+                        <span className="truncate max-w-[180px]">{mat.name}</span>
+                        {usesOcr && (
+                          <span className="font-mono text-[10px] text-text-2">
+                            [OCR{mat.pages && mat.pages > 1 ? ` · ${mat.pages}p` : ''}]
+                          </span>
+                        )}
+                        {usesOcr && typeof mat.confidence === 'number' && (
+                          <span className="font-mono text-[10px] text-text-3">
+                            {Math.round(mat.confidence * 100)}%
+                          </span>
+                        )}
+                        {mat.warnings && mat.warnings.length > 0 && (
+                          <span className="font-mono text-[10px] text-text-3">[WARNING]</span>
+                        )}
+                        <button
+                          type="button"
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={() => handleRemoveMaterial(idx)}
+                          className="inline-flex size-5 items-center justify-center text-text-3 hover:text-text-1 ml-1 transition-transform duration-150 ease-ui active:scale-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title="Remove file"
+                          aria-label={`Remove ${mat.name}`}
+                        >
+                          <X className="size-3" aria-hidden="true" />
+                        </button>
+                      </Reorder.Item>
+                    );
+                  })}
+                </AnimatePresence>
+              </Reorder.Group>
               {isTopicOutlineText(materials.map(m => m.content).join('\n\n')) && (
                 <div className="flex items-start gap-1.5 text-[11px] text-text-3">
                   <Info className="size-3.5 shrink-0 mt-0.5" aria-hidden="true" />
@@ -777,9 +839,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               </div>
 
               <button
+                ref={launchBtnRef}
                 type="submit"
                 disabled={isExtracting || Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
-                className="inline-flex h-9 items-center gap-2 rounded-none border border-primary bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground transition-[background-color,transform] hover:bg-primary/90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
+                className="inline-flex h-9 items-center gap-2 rounded-none border border-primary bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground transition-[background-color,transform] duration-150 ease-ui hover:bg-primary/90 active:scale-[0.97] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
               >
                 <span>Launch Exam</span>
                 <ArrowUp className="size-3.5" aria-hidden="true" />
@@ -788,9 +851,18 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           </div>
         </form>
 
-        {/* Detailed Configuration Accordion */}
-        {showConfig && (
-          <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+        {/* Detailed Configuration Accordion (interruptible expand/collapse) */}
+        <AnimatePresence initial={false}>
+          {showConfig && (
+            <motion.div
+              key="studio-config-panel"
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.22, ease: UI_EASE_OUT }}
+              className="overflow-hidden"
+            >
+              <div className="mt-4 pt-4 border-t border-border grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
             {/* Exam Format */}
             <div className="flex flex-col gap-1.5">
               <label htmlFor="studio-exam-format" className="text-text-3 uppercase tracking-wider font-mono text-[10px]">
@@ -860,7 +932,9 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               </select>
             </div>
           </div>
-        )}
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
 
       {/* Error Banner */}
@@ -941,6 +1015,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
           }}
         />
       )}
+      <UndoToast item={undoToast} onDismiss={() => setUndoToast(null)} />
     </div>
   );
 };

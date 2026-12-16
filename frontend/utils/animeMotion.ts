@@ -6,10 +6,19 @@ export const easePower4Out = cubicBezier(0.16, 1, 0.3, 1);
 export const easeSpringOvershoot = cubicBezier(0.34, 1.56, 0.64, 1);
 export const easeDecel = cubicBezier(0.22, 1, 0.36, 1);
 
+function supportsFineHoverPointer(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  return (
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches &&
+    window.matchMedia('(hover: hover) and (pointer: fine)').matches
+  );
+}
+
 /**
  * useMagneticHover
- * Gives CTA buttons or interactive elements a subtle magnetic pull (±6px cursor tracking)
- * with spring overshoot recoil on release.
+ * Gives CTA buttons or interactive elements a subtle, interruptible magnetic pull
+ * (±6px cursor tracking) with spring recoil on release. Gated to fine-pointer hover
+ * devices and respects prefers-reduced-motion.
  */
 export function useMagneticHover<T extends HTMLElement>(options?: {
   strength?: number;
@@ -20,45 +29,60 @@ export function useMagneticHover<T extends HTMLElement>(options?: {
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || disabled) return;
+    if (!el || disabled || !supportsFineHoverPointer()) return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
+    let activeAnim: { pause?: () => void } | null = null;
+    let pressed = false;
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const retarget = (x: number, y: number, duration: number, ease: any) => {
+      activeAnim?.pause?.();
+      activeAnim = animate(el, {
+        translateX: x,
+        translateY: y,
+        duration,
+        ease,
+      });
+    };
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || pressed) return;
       const rect = el.getBoundingClientRect();
-      const centerX = rect.left + rect.width / 2;
-      const centerY = rect.top + rect.height / 2;
+      if (rect.width === 0 || rect.height === 0) return;
 
-      const deltaX = (e.clientX - centerX) / (rect.width / 2);
-      const deltaY = (e.clientY - centerY) / (rect.height / 2);
+      const deltaX = (e.clientX - (rect.left + rect.width / 2)) / (rect.width / 2);
+      const deltaY = (e.clientY - (rect.top + rect.height / 2)) / (rect.height / 2);
 
       const pullX = Math.max(-strength, Math.min(strength, deltaX * strength));
       const pullY = Math.max(-strength, Math.min(strength, deltaY * strength));
 
-      animate(el, {
-        translateX: pullX,
-        translateY: pullY,
-        duration: 150,
-        ease: 'easeOutQuad',
-      });
+      retarget(pullX, pullY, 130, easeDecel);
     };
 
-    const handleMouseLeave = () => {
-      animate(el, {
-        translateX: [null, 0],
-        translateY: [null, 0],
-        duration: 500,
-        ease: easeSpringOvershoot,
-      });
+    const handlePointerDown = () => {
+      pressed = true;
+      retarget(0, 0, 100, easeDecel);
     };
 
-    el.addEventListener('mousemove', handleMouseMove);
-    el.addEventListener('mouseleave', handleMouseLeave);
+    const handlePointerUp = () => {
+      pressed = false;
+    };
+
+    const handlePointerLeave = () => {
+      pressed = false;
+      retarget(0, 0, 420, easeSpringOvershoot);
+    };
+
+    el.addEventListener('pointermove', handlePointerMove);
+    el.addEventListener('pointerdown', handlePointerDown);
+    el.addEventListener('pointerup', handlePointerUp);
+    el.addEventListener('pointerleave', handlePointerLeave);
 
     return () => {
-      el.removeEventListener('mousemove', handleMouseMove);
-      el.removeEventListener('mouseleave', handleMouseLeave);
+      activeAnim?.pause?.();
+      el.removeEventListener('pointermove', handlePointerMove);
+      el.removeEventListener('pointerdown', handlePointerDown);
+      el.removeEventListener('pointerup', handlePointerUp);
+      el.removeEventListener('pointerleave', handlePointerLeave);
     };
   }, [strength, disabled]);
 
@@ -67,7 +91,8 @@ export function useMagneticHover<T extends HTMLElement>(options?: {
 
 /**
  * useTactile3DTilt
- * Gives cards a subtle 3D tilt with spring recoil on mouse leave.
+ * Gives cards a subtle, interruptible 3D tilt with spring recoil on pointer leave.
+ * Gated to fine-pointer hover devices and respects prefers-reduced-motion.
  */
 export function useTactile3DTilt<T extends HTMLElement>(options?: {
   maxTilt?: number;
@@ -79,16 +104,16 @@ export function useTactile3DTilt<T extends HTMLElement>(options?: {
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || disabled) return;
+    if (!el || disabled || !supportsFineHoverPointer()) return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (prefersReduced) return;
-
+    let activeAnim: { pause?: () => void } | null = null;
     el.style.transformStyle = 'preserve-3d';
-    el.style.willChange = 'transform';
 
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
       const rect = el.getBoundingClientRect();
+      if (rect.width === 0 || rect.height === 0) return;
+
       const x = e.clientX - rect.left;
       const y = e.clientY - rect.top;
 
@@ -98,31 +123,34 @@ export function useTactile3DTilt<T extends HTMLElement>(options?: {
       const rotY = normX * maxTilt;
       const rotX = -normY * maxTilt;
 
-      animate(el, {
+      activeAnim?.pause?.();
+      activeAnim = animate(el, {
         rotateX: rotX,
         rotateY: rotY,
-        scale: scale,
-        duration: 180,
-        ease: 'easeOutQuad',
+        scale,
+        duration: 150,
+        ease: easeDecel,
       });
     };
 
-    const handleMouseLeave = () => {
-      animate(el, {
-        rotateX: [null, 0],
-        rotateY: [null, 0],
-        scale: [null, 1],
-        duration: 550,
+    const handlePointerLeave = () => {
+      activeAnim?.pause?.();
+      activeAnim = animate(el, {
+        rotateX: 0,
+        rotateY: 0,
+        scale: 1,
+        duration: 460,
         ease: easeSpringOvershoot,
       });
     };
 
-    el.addEventListener('mousemove', handleMouseMove);
-    el.addEventListener('mouseleave', handleMouseLeave);
+    el.addEventListener('pointermove', handlePointerMove);
+    el.addEventListener('pointerleave', handlePointerLeave);
 
     return () => {
-      el.removeEventListener('mousemove', handleMouseMove);
-      el.removeEventListener('mouseleave', handleMouseLeave);
+      activeAnim?.pause?.();
+      el.removeEventListener('pointermove', handlePointerMove);
+      el.removeEventListener('pointerleave', handlePointerLeave);
     };
   }, [maxTilt, scale, disabled]);
 
@@ -131,7 +159,7 @@ export function useTactile3DTilt<T extends HTMLElement>(options?: {
 
 /**
  * useTactilePress
- * Snappy tactile press compression and spring bounce on pointer up.
+ * Snappy, interruptible tactile press compression and recoil on pointer up.
  */
 export function useTactilePress<T extends HTMLElement>() {
   const ref = useRef<T>(null);
@@ -140,21 +168,28 @@ export function useTactilePress<T extends HTMLElement>() {
     const el = ref.current;
     if (!el) return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced =
+      typeof window === 'undefined' ||
+      typeof window.matchMedia !== 'function' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (prefersReduced) return;
 
+    let activeAnim: { pause?: () => void } | null = null;
+
     const handleDown = () => {
-      animate(el, {
-        scale: 0.96,
+      activeAnim?.pause?.();
+      activeAnim = animate(el, {
+        scale: 0.97,
         duration: 100,
-        ease: 'easeOutQuad',
+        ease: easeDecel,
       });
     };
 
     const handleUp = () => {
-      animate(el, {
-        scale: [0.96, 1.02, 1],
-        duration: 350,
+      activeAnim?.pause?.();
+      activeAnim = animate(el, {
+        scale: 1,
+        duration: 240,
         ease: easeSpringOvershoot,
       });
     };
@@ -162,11 +197,14 @@ export function useTactilePress<T extends HTMLElement>() {
     el.addEventListener('pointerdown', handleDown);
     el.addEventListener('pointerup', handleUp);
     el.addEventListener('pointercancel', handleUp);
+    el.addEventListener('pointerleave', handleUp);
 
     return () => {
+      activeAnim?.pause?.();
       el.removeEventListener('pointerdown', handleDown);
       el.removeEventListener('pointerup', handleUp);
       el.removeEventListener('pointercancel', handleUp);
+      el.removeEventListener('pointerleave', handleUp);
     };
   }, []);
 

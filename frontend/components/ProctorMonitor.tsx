@@ -392,7 +392,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
 
       <div className="flex items-center gap-3">
         {enabled && (
-          <div className="relative w-24 h-16 shrink-0 border border-border bg-black overflow-hidden">
+          <div className="relative w-24 h-16 shrink-0 border border-border bg-[#1e1e1c] overflow-hidden">
             <video
               ref={videoRef}
               autoPlay

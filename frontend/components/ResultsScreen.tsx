@@ -1,4 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { ExamResult } from '../types';
 import { DashboardView } from './dashboard/types';
@@ -8,6 +9,7 @@ import {
   BarChart3,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
   Download,
   ExternalLink,
   FolderArchive,
@@ -19,6 +21,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import {
+  AnimatedNumber,
+  LAYOUT_SPRING,
+  SlidingTabIndicator,
+  SpotlightCard,
+  UI_EASE_OUT,
+} from '@/components/ui/motion-primitives';
 import QuestionPinButton from './QuestionPinButton';
 import { formatPinnedAnswer } from '../services/pinnedQuestions';
 
@@ -82,6 +91,11 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
     const [isDownloading, setIsDownloading] = useState(false);
     const [downloadError, setDownloadError] = useState<string | null>(null);
     const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'correct'>('all');
+    const [collapsedCards, setCollapsedCards] = useState<Record<number, boolean>>({});
+
+    const toggleCardCollapse = (idx: number) => {
+        setCollapsedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    };
     const { questions, evaluations, config } = result;
 
     const totalScore = useMemo(() => evaluations.reduce((sum, e) => sum + e.score, 0), [evaluations]);
@@ -116,9 +130,9 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Somma exam report</title>
 <style>
-body{margin:0;background:#09090b;color:#f4f4f5;font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{margin:0;background:#1e1e1c;color:#d8cbbc;font:15px/1.6 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-size:30px}h2{margin:32px 0 12px;font-size:20px}
-.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.question{border:1px solid #27272a;background:#121215;padding:16px;border-radius:10px}.question-correct{border-color:rgba(16,185,129,.45);border-left:4px solid #10b981}.question-wrong{border-color:rgba(239,68,68,.45);border-left:4px solid #ef4444}.stat strong{display:block;font-size:28px;margin-top:4px}.label{color:#a1a1aa;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.question{margin-top:12px}.answer{margin-top:12px;color:#d4d4d8}.feedback{margin-top:12px;padding:12px;background:#18181b;border:1px solid #27272a;color:#d4d4d8;border-radius:8px}.refs{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}.refs a{color:#60a5fa;text-decoration:none;font-size:13px;border:1px solid #27272a;padding:4px 8px;border-radius:6px}.feedback strong,.answer strong{color:#f4f4f5}
+.summary{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}.stat,.question{border:1px solid #3d3a34;background:#252522;padding:16px}.question-correct{border-color:rgba(16,185,129,.45);border-left:4px solid #10b981}.question-wrong{border-color:rgba(239,68,68,.45);border-left:4px solid #ef4444}.stat strong{display:block;font-size:28px;margin-top:4px}.label{color:#a89d8e;font-size:12px;text-transform:uppercase;letter-spacing:.08em}.question{margin-top:12px}.answer{margin-top:12px;color:#d8cbbc}.feedback{margin-top:12px;padding:12px;background:#2d2c28;border:1px solid #3d3a34;color:#d8cbbc}.refs{margin-top:10px;display:flex;flex-wrap:wrap;gap:8px}.refs a{color:#d8cbbc;text-decoration:underline;font-size:13px;border:1px solid #3d3a34;padding:4px 8px}.feedback strong,.answer strong{color:#d8cbbc}
 @media(max-width:640px){.summary{grid-template-columns:1fr}}
 </style></head><body><main>
 <h1>Exam Results</h1><section class="summary">
@@ -329,24 +343,30 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
-                                <span className="text-[11px] font-mono uppercase text-text-3">Accuracy</span>
-                                <p className={`text-3xl font-bold font-mono tabular-nums ${accuracy >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
-                                    {accuracy.toFixed(1)}%
-                                </p>
-                            </div>
-                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
-                                <span className="text-[11px] font-mono uppercase text-text-3">Correct</span>
-                                <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
-                                    {correctCount}/{evaluations.length}
-                                </p>
-                            </div>
-                            <div className="border border-border bg-base/60 p-4 flex flex-col gap-1">
-                                <span className="text-[11px] font-mono uppercase text-text-3">Missed</span>
-                                <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
-                                    {incorrectCount}
-                                </p>
-                            </div>
+                            <SpotlightCard className="border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">
+                                <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-mono uppercase text-text-3">Accuracy</span>
+                                    <p className={`text-3xl font-bold font-mono tabular-nums ${accuracy >= 70 ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}`}>
+                                        <AnimatedNumber value={accuracy} decimals={1} suffix="%" />
+                                    </p>
+                                </div>
+                            </SpotlightCard>
+                            <SpotlightCard className="border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">
+                                <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-mono uppercase text-text-3">Correct</span>
+                                    <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
+                                        <AnimatedNumber value={correctCount} />/{evaluations.length}
+                                    </p>
+                                </div>
+                            </SpotlightCard>
+                            <SpotlightCard className="border border-border bg-base/60 p-4 transition-[border-color] duration-200 hover:border-primary/40">
+                                <div className="flex flex-col gap-1">
+                                    <span className="text-[11px] font-mono uppercase text-text-3">Missed</span>
+                                    <p className="text-3xl font-bold font-mono tabular-nums text-text-1">
+                                        <AnimatedNumber value={incorrectCount} />
+                                    </p>
+                                </div>
+                            </SpotlightCard>
                         </div>
 
                         {/* Proctoring Integrity Summary (shown only for proctored exams) */}
@@ -436,46 +456,33 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                             <h2 className="text-sm font-mono font-semibold uppercase tracking-wider text-text-1">
                                 Answer Review
                             </h2>
-                            <div className="flex items-center gap-1 p-1 bg-surface-1 border border-border" role="tablist" aria-label="Filter reviewed questions">
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={reviewFilter === 'all'}
-                                    onClick={() => setReviewFilter('all')}
-                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                        reviewFilter === 'all'
-                                            ? 'bg-primary text-primary-foreground font-semibold'
-                                            : 'text-text-2 hover:text-text-1'
-                                    }`}
-                                >
-                                    All ({questions.length})
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={reviewFilter === 'incorrect'}
-                                    onClick={() => setReviewFilter('incorrect')}
-                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                        reviewFilter === 'incorrect'
-                                            ? 'bg-primary text-primary-foreground font-semibold'
-                                            : 'text-text-2 hover:text-text-1'
-                                    }`}
-                                >
-                                    Missed ({incorrectCount})
-                                </button>
-                                <button
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={reviewFilter === 'correct'}
-                                    onClick={() => setReviewFilter('correct')}
-                                    className={`inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
-                                        reviewFilter === 'correct'
-                                            ? 'bg-primary text-primary-foreground font-semibold'
-                                            : 'text-text-2 hover:text-text-1'
-                                    }`}
-                                >
-                                    Correct ({correctCount})
-                                </button>
+                            <div className="relative flex items-center gap-1 p-1 bg-surface-1 border border-border" role="tablist" aria-label="Filter reviewed questions">
+                                {(
+                                    [
+                                        { id: 'all', label: `All (${questions.length})` },
+                                        { id: 'incorrect', label: `Missed (${incorrectCount})` },
+                                        { id: 'correct', label: `Correct (${correctCount})` },
+                                    ] as const
+                                ).map((tab) => {
+                                    const active = reviewFilter === tab.id;
+                                    return (
+                                        <button
+                                            key={tab.id}
+                                            type="button"
+                                            role="tab"
+                                            aria-selected={active}
+                                            onClick={() => setReviewFilter(tab.id)}
+                                            className={`relative inline-flex h-8 items-center rounded-none px-3 text-xs font-medium tabular-nums transition-[color,transform] duration-150 ease-ui active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                                                active
+                                                    ? 'text-primary-foreground font-semibold'
+                                                    : 'text-text-2 hover:text-text-1'
+                                            }`}
+                                        >
+                                            {active && <SlidingTabIndicator layoutId="results-filter-tab" />}
+                                            <span className="relative z-10">{tab.label}</span>
+                                        </button>
+                                    );
+                                })}
                             </div>
                         </div>
 
@@ -493,10 +500,13 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                         q.correctAnswer || evaluation?.correctAnswer,
                                         evaluation?.feedback
                                     );
+                                    const isCollapsed = Boolean(collapsedCards[i]);
 
                                     return (
-                                        <article
+                                        <motion.article
                                             key={q.id || i}
+                                            layout
+                                            transition={LAYOUT_SPRING}
                                             data-testid={`result-card-${i}`}
                                             data-result-status={isCorrect ? 'correct' : 'incorrect'}
                                             className={`p-4 sm:p-5 rounded-none bg-card/80 border border-l-4 transition-colors ${
@@ -526,82 +536,108 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                                                         <p className="font-semibold text-sm sm:text-base text-card-foreground break-words leading-snug">
                                                             {i + 1}. {q.question}
                                                         </p>
-                                                        <QuestionPinButton
-                                                            key={q.id || i}
-                                                            question={q}
-                                                            sourceTitle={config.title}
-                                                            resolvedAnswer={resolvedAnswer || undefined}
-                                                            className="self-start shrink-0"
-                                                        />
-                                                    </div>
-
-                                                    <div className="space-y-1 text-xs sm:text-sm">
-                                                        {isCorrect ? (
-                                                            <p className="text-card-foreground">
-                                                                <span className="font-semibold">Answer:</span>{' '}
-                                                                <span className="text-muted-foreground">
-                                                                    {resolvedAnswer || result.userAnswers[i] || 'No answer'}
-                                                                </span>
-                                                            </p>
-                                                        ) : (
-                                                            <>
-                                                                <p className="text-card-foreground">
-                                                                    <span className="font-semibold">Your answer:</span>{' '}
-                                                                    <span className="text-muted-foreground">
-                                                                        {result.userAnswers[i] || 'No answer'}
-                                                                    </span>
-                                                                </p>
-                                                                {resolvedAnswer && (
-                                                                    <p className="text-card-foreground">
-                                                                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">Right answer:</span>{' '}
-                                                                        <span className="text-card-foreground font-medium">
-                                                                            {resolvedAnswer}
-                                                                        </span>
-                                                                    </p>
-                                                                )}
-                                                            </>
-                                                        )}
-                                                    </div>
-
-                                                    {(() => {
-                                                        const shortExplanation = formatShortExplanation(evaluation?.feedback, resolvedAnswer);
-                                                        if (!shortExplanation) return null;
-                                                        return (
-                                                            <p
-                                                                data-testid={`result-explanation-${i}`}
-                                                                className="p-2.5 rounded-none bg-muted/40 border border-border text-xs sm:text-sm text-muted-foreground leading-relaxed"
+                                                        <div className="flex items-center gap-1.5 self-start shrink-0">
+                                                            <QuestionPinButton
+                                                                key={q.id || i}
+                                                                question={q}
+                                                                sourceTitle={config.title}
+                                                                resolvedAnswer={resolvedAnswer || undefined}
+                                                            />
+                                                            <button
+                                                                type="button"
+                                                                onClick={() => toggleCardCollapse(i)}
+                                                                aria-expanded={!isCollapsed}
+                                                                aria-label={isCollapsed ? `Expand question ${i + 1}` : `Collapse question ${i + 1}`}
+                                                                className="inline-flex size-8 items-center justify-center rounded-none border border-border bg-surface-2 text-text-2 hover:text-text-1 hover:bg-surface-3 transition-[color,background-color,transform] duration-150 ease-ui active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                                                             >
-                                                                {shortExplanation}
-                                                            </p>
-                                                        );
-                                                    })()}
-
-                                                    {references.length > 0 && (
-                                                        <div className="pt-2 border-t border-border">
-                                                            <p className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-2">
-                                                                <BookOpen className="size-3.5" aria-hidden="true" />
-                                                                <span>Sources</span>
-                                                            </p>
-                                                            <div className="flex flex-wrap gap-2">
-                                                                {references.map((ref, refIdx) => (
-                                                                    <a
-                                                                        key={`${ref.url}-${refIdx}`}
-                                                                        href={ref.url}
-                                                                        target="_blank"
-                                                                        rel="noopener noreferrer"
-                                                                        className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-background/80 px-2.5 text-xs text-foreground hover:border-foreground/50 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                                                    >
-                                                                        <span className="max-w-[220px] truncate font-medium">{ref.title}</span>
-                                                                        <span className="text-[10px] text-muted-foreground">({ref.source})</span>
-                                                                        <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-                                                                    </a>
-                                                                ))}
-                                                            </div>
+                                                                <ChevronDown
+                                                                    className={`size-3.5 transition-transform duration-200 ease-ui ${isCollapsed ? '-rotate-90' : ''}`}
+                                                                    aria-hidden="true"
+                                                                />
+                                                            </button>
                                                         </div>
-                                                    )}
+                                                    </div>
+
+                                                    <AnimatePresence initial={false}>
+                                                        {!isCollapsed && (
+                                                            <motion.div
+                                                                key={`result-body-${i}`}
+                                                                initial={{ opacity: 0, height: 0 }}
+                                                                animate={{ opacity: 1, height: 'auto' }}
+                                                                exit={{ opacity: 0, height: 0 }}
+                                                                transition={{ duration: 0.2, ease: UI_EASE_OUT }}
+                                                                className="overflow-hidden space-y-2.5"
+                                                            >
+                                                                <div className="space-y-1 text-xs sm:text-sm">
+                                                                    {isCorrect ? (
+                                                                        <p className="text-card-foreground">
+                                                                            <span className="font-semibold">Answer:</span>{' '}
+                                                                            <span className="text-muted-foreground">
+                                                                                {resolvedAnswer || result.userAnswers[i] || 'No answer'}
+                                                                            </span>
+                                                                        </p>
+                                                                    ) : (
+                                                                        <>
+                                                                            <p className="text-card-foreground">
+                                                                                <span className="font-semibold">Your answer:</span>{' '}
+                                                                                <span className="text-muted-foreground">
+                                                                                    {result.userAnswers[i] || 'No answer'}
+                                                                                </span>
+                                                                            </p>
+                                                                            {resolvedAnswer && (
+                                                                                <p className="text-card-foreground">
+                                                                                    <span className="font-semibold text-emerald-600 dark:text-emerald-400">Right answer:</span>{' '}
+                                                                                    <span className="text-card-foreground font-medium">
+                                                                                        {resolvedAnswer}
+                                                                                    </span>
+                                                                                </p>
+                                                                            )}
+                                                                        </>
+                                                                    )}
+                                                                </div>
+
+                                                                {(() => {
+                                                                    const shortExplanation = formatShortExplanation(evaluation?.feedback, resolvedAnswer);
+                                                                    if (!shortExplanation) return null;
+                                                                    return (
+                                                                        <p
+                                                                            data-testid={`result-explanation-${i}`}
+                                                                            className="p-2.5 rounded-none bg-muted/40 border border-border text-xs sm:text-sm text-muted-foreground leading-relaxed"
+                                                                        >
+                                                                            {shortExplanation}
+                                                                        </p>
+                                                                    );
+                                                                })()}
+
+                                                                {references.length > 0 && (
+                                                                    <div className="pt-2 border-t border-border">
+                                                                        <p className="flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-muted-foreground mb-2">
+                                                                            <BookOpen className="size-3.5" aria-hidden="true" />
+                                                                            <span>Sources</span>
+                                                                        </p>
+                                                                        <div className="flex flex-wrap gap-2">
+                                                                            {references.map((ref, refIdx) => (
+                                                                                <a
+                                                                                    key={`${ref.url}-${refIdx}`}
+                                                                                    href={ref.url}
+                                                                                    target="_blank"
+                                                                                    rel="noopener noreferrer"
+                                                                                    className="inline-flex h-8 items-center gap-1.5 rounded-none border border-border bg-background/80 px-2.5 text-xs text-foreground hover:border-foreground/50 hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                                                                >
+                                                                                    <span className="max-w-[220px] truncate font-medium">{ref.title}</span>
+                                                                                    <span className="text-[10px] text-muted-foreground">({ref.source})</span>
+                                                                                    <ExternalLink className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                                                                                </a>
+                                                                            ))}
+                                                                        </div>
+                                                                    </div>
+                                                                )}
+                                                            </motion.div>
+                                                        )}
+                                                    </AnimatePresence>
                                                 </div>
                                             </div>
-                                        </article>
+                                        </motion.article>
                                     );
                                 })}
                             </div>
@@ -612,7 +648,7 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                 {/* Bottom Action Footer */}
                 <footer className="border-t border-border pt-6 pb-8 flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center justify-between gap-3">
                     <div className="flex flex-col sm:flex-row gap-2.5">
-                        <Button onClick={handleRestart} size="lg">
+                        <Button onClick={handleRestart} size="lg" magnetic>
                             <RotateCw className="size-4" aria-hidden="true" />
                             <span>Take Another Exam</span>
                         </Button>

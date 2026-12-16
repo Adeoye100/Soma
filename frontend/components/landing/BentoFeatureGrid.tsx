@@ -3,6 +3,7 @@ import { motion, useInView } from 'framer-motion';
 import { BookOpen, PenLine, Clock, BarChart2 } from 'lucide-react';
 import { useAnimeEntrance } from './useAnimeEntrance';
 import { useTactile3DTilt } from '../../utils/animeMotion';
+import { SpotlightCard } from '@/components/ui/motion-primitives';
 
 interface CardProps {
   children: React.ReactNode;
@@ -13,13 +14,13 @@ function BentoCard({ children, className = '' }: Omit<CardProps, 'delay'>) {
   const cardRef = useTactile3DTilt<HTMLDivElement>({ maxTilt: 3, scale: 1.01 });
 
   return (
-    <div
+    <SpotlightCard
       ref={cardRef}
       data-anime
-      className={`group rounded-none border border-border bg-surface-1 overflow-hidden transition-all duration-300 hover:border-zinc-500 hover:shadow-md ${className}`}
+      className={`group rounded-none border border-border bg-surface-1 transition-[border-color] duration-200 ease-ui hover:border-primary/50 ${className}`}
     >
       {children}
-    </div>
+    </SpotlightCard>
   );
 }
 
@@ -35,7 +36,7 @@ function SyllabusCard() {
     <div className="p-6 h-full flex flex-col gap-5">
       <div className="flex items-start gap-3">
         <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center shrink-0">
-          <BookOpen className="size-4 text-white" aria-hidden="true" />
+          <BookOpen className="size-4 text-text-1" aria-hidden="true" />
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">
@@ -57,9 +58,9 @@ function SyllabusCard() {
             onFocus={() => setHoveredChunk(i)}
             onBlur={() => setHoveredChunk(null)}
             tabIndex={0}
-            className={`flex items-center justify-between px-3 py-2 rounded-none border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white cursor-default ${
+            className={`flex items-center justify-between px-3 py-2 rounded-none border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-default ${
               hoveredChunk === i
-                ? 'border-white bg-zinc-800'
+                ? 'border-primary bg-surface-3'
                 : 'border-border bg-surface-2'
             }`}
           >
@@ -105,7 +106,7 @@ function GradingCard() {
     <div ref={ref} className="p-6 h-full flex flex-col gap-5">
       <div className="flex items-start gap-3">
         <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center shrink-0">
-          <PenLine className="size-4 text-white" aria-hidden="true" />
+          <PenLine className="size-4 text-text-1" aria-hidden="true" />
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">
@@ -121,7 +122,7 @@ function GradingCard() {
         <div className="flex items-center justify-between">
           <span className="text-xs text-text-2">Written response score</span>
           <span
-            className="font-mono text-sm font-bold text-white tabular-nums"
+            className="font-mono text-sm font-bold text-text-1 tabular-nums"
             aria-label={`Score: ${score} out of 100`}
           >
             {score}
@@ -130,7 +131,7 @@ function GradingCard() {
         </div>
         <div className="h-1.5 w-full rounded-none bg-surface-3 overflow-hidden border border-border" role="progressbar" aria-valuenow={score} aria-valuemin={0} aria-valuemax={100}>
           <div
-            className="h-full rounded-none bg-white transition-all duration-700"
+            className="h-full rounded-none bg-primary transition-all duration-700"
             style={{ width: `${score}%` }}
           />
         </div>
@@ -159,7 +160,7 @@ function TimerCard() {
     <div className="p-6 h-full flex flex-col gap-5">
       <div className="flex items-start gap-3">
         <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center shrink-0">
-          <Clock className="size-4 text-white" aria-hidden="true" />
+          <Clock className="size-4 text-text-1" aria-hidden="true" />
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">
@@ -173,7 +174,7 @@ function TimerCard() {
 
       <div className="mt-auto flex items-center justify-center rounded-none border border-border bg-surface-2 py-5">
         <div
-          className="font-mono text-4xl font-bold tabular-nums text-white tracking-tight"
+          className="font-mono text-4xl font-bold tabular-nums text-text-1 tracking-tight"
           style={{ fontVariantNumeric: 'tabular-nums' }}
           aria-label={`${mins} minutes ${secs} seconds remaining`}
           aria-live="off"
@@ -197,9 +198,9 @@ const MASTERY_TOPICS: { label: string; level: MasteryLevel; pct: number }[] = [
 ];
 
 const LEVEL_COLOR: Record<MasteryLevel, string> = {
-  Mastered: '#ffffff',
-  Developing: '#a1a1aa',
-  Weak: '#71717a',
+  Mastered: 'var(--color-text-1)',
+  Developing: 'var(--color-text-2)',
+  Weak: 'var(--color-text-3)',
 };
 
 function MasteryCard() {
@@ -207,7 +208,7 @@ function MasteryCard() {
     <div className="p-6 h-full flex flex-col gap-5">
       <div className="flex items-start gap-3">
         <div className="size-9 rounded-none border border-border bg-surface-2 flex items-center justify-center shrink-0">
-          <BarChart2 className="size-4 text-white" aria-hidden="true" />
+          <BarChart2 className="size-4 text-text-1" aria-hidden="true" />
         </div>
         <div>
           <h3 className="text-base font-heading font-bold text-text-1">

@@ -4,6 +4,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, ShieldOff } from 'lucide-react';
 import { ExamConfig, Question, TimeIntensity, UserAnswer, ExamType, Evaluation } from '../types';
 import { evaluateExam } from '../services/geminiService';
 import { Button } from '@/components/ui/button';
+import { DirectionalSlide } from '@/components/ui/motion-primitives';
 import Loader from './Loader';
 import QuestionPinButton from './QuestionPinButton';
 import ProctorMonitor from './ProctorMonitor';
@@ -32,6 +33,7 @@ const timePerQuestion: Record<TimeIntensity, number> = {
 
 const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, onExit }) => {
   const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
+  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
   const [userAnswers, setUserAnswers] = useState<UserAnswer[]>(Array(questions.length).fill(''));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [proctoringActive, setProctoringActive] = useState<boolean>(Boolean(config.proctoringEnabled));
@@ -70,12 +72,14 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
 
   const handleNext = () => {
     if (currentQuestionIndex < questions.length - 1) {
+      setSlideDirection(1);
       setCurrentQuestionIndex(prev => prev + 1);
     }
   };
 
   const handlePrev = () => {
     if (currentQuestionIndex > 0) {
+      setSlideDirection(-1);
       setCurrentQuestionIndex(prev => prev - 1);
     }
   };
@@ -169,10 +173,10 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
             </div>
           </div>
         </div>
-        <div className="w-full bg-surface-2 h-1">
+        <div className="w-full bg-surface-2 h-1 overflow-hidden">
           <div
-            className="bg-primary h-1 transition-[width] duration-300 ease-ui"
-            style={{ width: `${progress}%` }}
+            className="bg-primary h-1 w-full origin-left transition-transform duration-300 ease-ui"
+            style={{ transform: `scaleX(${Math.max(0, Math.min(1, progress / 100))})` }}
           />
         </div>
       </header>
@@ -214,55 +218,60 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
                 <QuestionPinButton key={currentQuestionIndex} question={currentQuestion} sourceTitle={config.title} />
             </div>
 
-            {/* Question Prompt */}
-            <div className="mb-6 sm:mb-8">
-                <p className="text-base sm:text-lg text-text-1 leading-relaxed text-pretty">
-                  {currentQuestion.question}
-                </p>
-            </div>
+            {/* Direction-aware sliding question body */}
+            <div className="overflow-hidden">
+              <DirectionalSlide slideKey={currentQuestionIndex} direction={slideDirection} distance={28}>
+                {/* Question Prompt */}
+                <div className="mb-6 sm:mb-8">
+                    <p className="text-base sm:text-lg text-text-1 leading-relaxed text-pretty">
+                      {currentQuestion.question}
+                    </p>
+                </div>
 
-            {/* Answer Area */}
-            <div className="space-y-3">
-              {config.type === ExamType.OBJECTIVE && !isFillInGap && currentQuestion.options && (
-                  currentQuestion.options.map((option, index) => (
-                      <label key={index} className="flex items-start sm:items-center p-3.5 sm:p-4 rounded-none border border-border bg-base/60 text-text-1 cursor-pointer hover:bg-surface-2 hover:border-foreground/40 has-[:checked]:bg-surface-2 has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-colors">
-                          <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 shrink-0 accent-primary border-border focus-visible:ring-2 focus-visible:ring-ring mt-0.5 sm:mt-0" />
-                          <span className="ml-3 text-sm sm:text-base text-text-1 leading-relaxed">{option}</span>
-                      </label>
-                  ))
-              )}
-              {isFillInGap && (
-                  <div className="flex flex-col gap-2">
-                      <div className="flex items-center justify-between">
-                        <label htmlFor={`gap_${currentQuestionIndex}`} className="text-xs font-mono uppercase tracking-wider text-text-3">
-                            Fill in the blank
-                        </label>
-                        <span className="text-[11px] font-mono tabular-nums text-text-3">
-                            {userAnswers[currentQuestionIndex].length}/200
-                        </span>
+                {/* Answer Area */}
+                <div className="space-y-3">
+                  {config.type === ExamType.OBJECTIVE && !isFillInGap && currentQuestion.options && (
+                      currentQuestion.options.map((option, index) => (
+                          <label key={index} className="flex items-start sm:items-center p-3.5 sm:p-4 rounded-none border border-border bg-base/60 text-text-1 cursor-pointer hover:bg-surface-2 hover:border-foreground/40 has-[:checked]:bg-surface-2 has-[:checked]:border-primary has-[:checked]:ring-1 has-[:checked]:ring-primary transition-[color,background-color,border-color,transform] duration-150 ease-ui active:scale-[0.99] motion-reduce:transform-none">
+                              <input type="radio" name={`q_${currentQuestionIndex}`} value={option} checked={userAnswers[currentQuestionIndex] === option} onChange={(e) => handleAnswerChange(e.target.value)} className="h-4 w-4 shrink-0 accent-primary border-border focus-visible:ring-2 focus-visible:ring-ring mt-0.5 sm:mt-0" />
+                              <span className="ml-3 text-sm sm:text-base text-text-1 leading-relaxed">{option}</span>
+                          </label>
+                      ))
+                  )}
+                  {isFillInGap && (
+                      <div className="flex flex-col gap-2">
+                          <div className="flex items-center justify-between">
+                            <label htmlFor={`gap_${currentQuestionIndex}`} className="text-xs font-mono uppercase tracking-wider text-text-3">
+                                Fill in the blank
+                            </label>
+                            <span className="text-[11px] font-mono tabular-nums text-text-3">
+                                {userAnswers[currentQuestionIndex].length}/200
+                            </span>
+                          </div>
+                          <input
+                              id={`gap_${currentQuestionIndex}`}
+                              type="text"
+                              maxLength={200}
+                              autoComplete="off"
+                              value={userAnswers[currentQuestionIndex]}
+                              onChange={(e) => handleAnswerChange(e.target.value)}
+                              data-gramm="false"
+                              data-gramm_editor="false"
+                              data-enable-grammarly="false"
+                              spellCheck={false}
+                              placeholder="Type the missing term…"
+                              className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
+                          />
                       </div>
-                      <input
-                          id={`gap_${currentQuestionIndex}`}
-                          type="text"
-                          maxLength={200}
-                          autoComplete="off"
-                          value={userAnswers[currentQuestionIndex]}
-                          onChange={(e) => handleAnswerChange(e.target.value)}
-                          data-gramm="false"
-                          data-gramm_editor="false"
-                          data-enable-grammarly="false"
-                          spellCheck={false}
-                          placeholder="Type the missing term…"
-                          className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"
-                      />
-                  </div>
-              )}
-              {config.type === ExamType.SHORT_ANSWER && (
-                  <input type="text" aria-label="Your answer" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer…" className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
-              )}
-               {config.type === ExamType.ESSAY && (
-                  <textarea rows={6} aria-label="Your essay response" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Write your response…" className="block w-full rounded-none border border-border bg-base py-2.5 px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
-              )}
+                  )}
+                  {config.type === ExamType.SHORT_ANSWER && (
+                      <input type="text" aria-label="Your answer" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Your answer…" className="h-10 block w-full rounded-none border border-border bg-base px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
+                  )}
+                   {config.type === ExamType.ESSAY && (
+                      <textarea rows={6} aria-label="Your essay response" value={userAnswers[currentQuestionIndex]} onChange={(e) => handleAnswerChange(e.target.value)} data-gramm="false" data-gramm_editor="false" data-enable-grammarly="false" spellCheck={false} placeholder="Write your response…" className="block w-full rounded-none border border-border bg-base py-2.5 px-3 text-sm sm:text-base text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-colors"/>
+                  )}
+                </div>
+              </DirectionalSlide>
             </div>
 
             {/* Navigation Footer */}

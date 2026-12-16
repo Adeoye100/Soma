@@ -171,7 +171,7 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
           </button>
         </div>
 
-        <div className="relative aspect-video w-full border border-border bg-black overflow-hidden">
+        <div className="relative aspect-video w-full border border-border bg-[#1e1e1c] overflow-hidden">
           <video
             ref={videoRef}
             autoPlay
@@ -180,7 +180,7 @@ export const FaceEnrollmentModal: React.FC<FaceEnrollmentModalProps> = ({
             className="w-full h-full object-cover"
           />
           {!cameraReady && !errorMessage && (
-            <div className="absolute inset-0 flex items-center justify-center bg-black/70 text-xs font-mono text-white">
+            <div className="absolute inset-0 flex items-center justify-center bg-[#1e1e1c]/75 text-xs font-mono text-[#d8cbbc]">
               Initializing local face model...
             </div>
           )}

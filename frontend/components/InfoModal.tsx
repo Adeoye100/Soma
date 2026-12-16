@@ -92,14 +92,14 @@ const InfoModal: React.FC<InfoModalProps> = ({ onClose }) => {
 
   return (
     <div
-      className="fixed inset-0 bg-black/60 backdrop-blur-sm flex justify-center items-center z-50 animate-fade-in"
+      className="fixed inset-0 bg-[#1e1e1c]/70 backdrop-blur-sm flex justify-center items-center z-50 animate-fade-in"
       onClick={onClose}
     >
       <div
-        className="bg-white dark:bg-slate-800 rounded-2xl shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col transition-colors duration-300"
+        className="bg-card text-card-foreground border border-border rounded-none shadow-2xl w-full max-w-3xl max-h-[90vh] flex flex-col transition-colors duration-300"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex justify-between items-center p-4 border-b border-slate-200 dark:border-slate-700 sticky top-0 bg-white/80 dark:bg-slate-800/80 backdrop-blur-sm transition-colors duration-300">
+        <div className="flex justify-between items-center p-4 border-b border-border sticky top-0 bg-card/90 backdrop-blur-sm transition-colors duration-300">
           <div className="flex border border-border rounded-lg p-1 transition-colors duration-200">
             <button
               onClick={() => setActiveTab('faq')}

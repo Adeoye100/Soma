@@ -19,7 +19,7 @@ export class RedisCache {
       logger.info('Redis disabled via REDIS_ENABLED=false, cache using memory store');
       // Create a dummy client that will never connect
       this.client = new Redis({ lazyConnect: true, host: '127.0.0.1', port: 1, maxRetriesPerRequest: 0 });
-      setInterval(() => this.cleanupMemoryFallback(), 60000);
+      setInterval(() => this.cleanupMemoryFallback(), 60000).unref();
       return;
     }
 
@@ -27,13 +27,7 @@ export class RedisCache {
       enableReadyCheck: false,
       maxRetriesPerRequest: 1, // Minimize retries on failure
       lazyConnect: true,
-      retryStrategy: (times) => {
-        const delay = Math.min(times * 50, 2000);
-        if (times > 3) {
-          return null; // Stop retrying after 3 attempts
-        }
-        return delay;
-      },
+      retryStrategy: (times) => Math.min(times * 200, 5000),
       reconnectOnError: (err) => {
         const targetError = 'READONLY';
         if (err.message.includes(targetError)) {
@@ -45,6 +39,7 @@ export class RedisCache {
 
     this.client.on('connect', () => {
       this.isConnected = true;
+      this.redisErrorLogged = false;
       logger.info('Redis cache connected');
     });
 
@@ -52,12 +47,13 @@ export class RedisCache {
       this.isConnected = false;
       if (!this.redisErrorLogged) {
         this.redisErrorLogged = true;
-        logger.warn('Redis cache unavailable, using memory fallback');
+        logger.warn('Redis cache unavailable, using memory fallback', { error: err?.message });
       }
     });
 
     this.client.on('ready', () => {
       this.isConnected = true;
+      this.redisErrorLogged = false;
       logger.info('Redis cache ready');
     });
 
@@ -65,8 +61,17 @@ export class RedisCache {
       this.isConnected = false;
     });
 
+    void this.client.connect().catch((err) => {
+      if (!this.redisErrorLogged) {
+        this.redisErrorLogged = true;
+        logger.warn('Redis cache initial connection failed, using memory fallback', {
+          error: (err as Error)?.message,
+        });
+      }
+    });
+
     // Start cleanup interval for memory fallback
-    setInterval(() => this.cleanupMemoryFallback(), 60000);
+    setInterval(() => this.cleanupMemoryFallback(), 60000).unref();
   }
 
   private cleanupMemoryFallback() {

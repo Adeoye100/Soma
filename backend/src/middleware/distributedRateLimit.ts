@@ -42,11 +42,9 @@ export class DistributedRateLimitStore implements Store {
     try {
       const client: RedisClientType = createClient({
         url: config.redisUrl,
+        pingInterval: 60_000,
         socket: {
-          reconnectStrategy: (retries) => {
-            if (retries > 5) return false;
-            return Math.min(retries * 100, 1000);
-          },
+          reconnectStrategy: (retries) => Math.min(retries * 200, 5000),
         },
       });
 

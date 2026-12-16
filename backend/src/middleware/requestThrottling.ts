@@ -83,12 +83,10 @@ export class RequestThrottler {
     try {
       this.redisClient = createClient({
         url: config.redisUrl,
+        pingInterval: 60_000,
         socket: {
-          reconnectStrategy: (retries) => {
-            if (retries > 3) return false;
-            return Math.min(retries * 50, 500);
-          }
-        }
+          reconnectStrategy: (retries) => Math.min(retries * 200, 5000),
+        },
       });
 
       this.redisClient.on('error', (err) => {

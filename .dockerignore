@@ -5,8 +5,6 @@
 .run
 node_modules
 frontend
-soma-proctoring-service
-registered_faces
 __pycache__
 *.jpeg
 *.jpg

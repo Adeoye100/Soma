@@ -6,8 +6,8 @@ export interface AppIconProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 /**
- * AppIcon component that displays Somma logo with rounded circular corners.
- * Uses Somma-logo-white.jpeg in light mode and Somma-logo.jpeg in dark mode.
+ * AppIcon component that displays the Somma mark with rounded circular corners.
+ * Uses optimized 128px WebP assets (~1 KB each) instead of full-resolution JPEGs.
  */
 export const AppIcon: React.FC<AppIconProps> = ({
   className = 'size-8',
@@ -21,14 +21,20 @@ export const AppIcon: React.FC<AppIconProps> = ({
     >
       {/* Light mode logo */}
       <img
-        src="/Somma-logo-white.jpeg"
+        src="/Somma-logo-white-128.webp"
         alt={alt}
+        width={32}
+        height={32}
+        decoding="async"
         className="w-full h-full object-cover rounded-full dark:hidden"
       />
       {/* Dark mode logo */}
       <img
-        src="/Somma-logo.jpeg"
+        src="/Somma-logo-128.webp"
         alt={alt}
+        width={32}
+        height={32}
+        decoding="async"
         className="w-full h-full object-cover rounded-full hidden dark:block"
       />
     </div>

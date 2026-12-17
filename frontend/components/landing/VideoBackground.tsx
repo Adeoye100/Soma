@@ -67,7 +67,15 @@ export function shouldUseStaticFallback(
  * low-bandwidth networks, Data Saver mode, reduced-motion preferences, load
  * errors, or slow connections that exceed the load timeout.
  */
-export const VideoBackground: React.FC = () => {
+export interface VideoBackgroundProps {
+  paused?: boolean;
+  contained?: boolean;
+}
+
+export const VideoBackground: React.FC<VideoBackgroundProps> = ({
+  paused = false,
+  contained = false,
+}) => {
   const [useStaticOnly, setUseStaticOnly] = useState<boolean>(() => shouldUseStaticFallback());
   const [gifLoaded, setGifLoaded] = useState<boolean>(false);
   const [gifFailedOrSlow, setGifFailedOrSlow] = useState<boolean>(false);
@@ -109,11 +117,11 @@ export const VideoBackground: React.FC = () => {
     };
   }, [useStaticOnly, gifLoaded, gifFailedOrSlow]);
 
-  const showGif = !useStaticOnly && !gifFailedOrSlow;
+  const showGif = !paused && !useStaticOnly && !gifFailedOrSlow;
 
   return (
     <div
-      className="fixed inset-0 z-0 pointer-events-none overflow-hidden"
+      className={`${contained ? 'absolute' : 'fixed'} inset-0 z-0 pointer-events-none overflow-hidden`}
       aria-hidden="true"
     >
       {/* Lightweight static WebP base layer for instant paint and low-bandwidth fallback */}

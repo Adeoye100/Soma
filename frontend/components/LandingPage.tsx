@@ -1,5 +1,4 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
 import LandingNav from './landing/LandingNav';
 import HeroSection from './landing/HeroSection';
 import HowItWorksTimeline from './landing/HowItWorksTimeline';
@@ -7,18 +6,17 @@ import BentoFeatureGrid from './landing/BentoFeatureGrid';
 import UseCaseColumnsSection from './landing/UseCaseColumnsSection';
 import FaqSection from './landing/FaqSection';
 import LandingFooter from './landing/LandingFooter';
-import VideoBackground from './landing/VideoBackground';
 
 export const LandingPage: React.FC = () => {
-  const navigate = useNavigate();
-
-  const scrollToSection = (id: string) => {
-    const el = document.getElementById(id);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const scrollToDemo = () => {
+    const el = document.getElementById('demo-preview');
+    if (!el || typeof el.scrollIntoView !== 'function') return;
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' });
   };
 
   return (
-    <div className="min-h-screen bg-base text-text-1 selection:bg-cobalt/20 selection:text-text-1 transition-colors duration-200">
+    <div className="min-h-screen bg-base text-text-1 transition-colors duration-200">
       {/* Skip link */}
       <a
         href="#main-content"
@@ -27,20 +25,17 @@ export const LandingPage: React.FC = () => {
         Skip to content
       </a>
 
-      {/* Full-bleed video background — fixed, z-0, behind everything */}
-      <VideoBackground />
+      {/* Sticky header navigation */}
+      <LandingNav />
 
-      {/* Nav sits above the video */}
-      <LandingNav onScrollToSection={scrollToSection} />
-
-      {/* All page content sits above the video via z-1 (landing-content class) */}
+      {/* Main landing content */}
       <main id="main-content" className="landing-content">
-        <HeroSection onScrollToDemo={() => scrollToSection('demo-preview')} />
+        <HeroSection onScrollToDemo={scrollToDemo} />
         <HowItWorksTimeline />
         <BentoFeatureGrid />
         <UseCaseColumnsSection />
         <FaqSection />
-        <LandingFooter onScrollToSection={scrollToSection} />
+        <LandingFooter />
       </main>
     </div>
   );

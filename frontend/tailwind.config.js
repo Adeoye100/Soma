@@ -101,7 +101,7 @@ export default {
         xl: "0px",
         "2xl": "0px",
         "3xl": "0px",
-        full: "0px",
+        full: "9999px",
       },
       boxShadow: {
         none: "none",
@@ -128,9 +128,6 @@ export default {
         preospe: ['Preospe', 'sans-serif'],
         serif: ['"ITC Garamond Std"', '"ITCGaramond"', 'Georgia', 'serif'],
         brand: ['Preospe', 'sans-serif'],
-        raquen: ['Raquen', 'sans-serif'],
-        moga: ['Moga', 'sans-serif'],
-        agneos: ['Agneos', 'sans-serif'],
         mono: ['"Geist Mono Variable"', '"Geist Mono"', '"Courier New"', 'monospace'],
       },
       transitionDuration: {

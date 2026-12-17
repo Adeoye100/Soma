@@ -1,18 +1,14 @@
 import { useEffect, useRef } from 'react';
-import { animate, stagger, cubicBezier } from 'animejs';
+import { animate, cubicBezier } from 'animejs';
 
 export const easeSpring = cubicBezier(0.22, 1, 0.36, 1);
 
 /**
  * useAnimeEntrance
  *
- * Watches an element entering the viewport via IntersectionObserver and runs
- * an animejs stagger-reveal on its children matching the given selector.
- *
- * Uses only transform + opacity (compositor-only, no layout thrash).
- * Respects prefers-reduced-motion by skipping animation and snapping to end state.
- *
- * Returns the ref to attach to the container element.
+ * Observes each matching child individually so tall mobile sections never stay hidden.
+ * Starts from an already-visible default (no blank opacity:0 gate on slow/mobile loads)
+ * and runs a subtle compositor-only upward settle when scrolling into view.
  */
 export function useAnimeEntrance<T extends HTMLElement>(
   childSelector = '[data-anime]',
@@ -25,60 +21,48 @@ export function useAnimeEntrance<T extends HTMLElement>(
   },
 ) {
   const ref = useRef<T>(null);
-  const played = useRef(false);
 
   const {
-    translateY = 28,
-    duration = 700,
-    stagger: staggerMs = 60,
+    translateY = 16,
+    duration = 380,
+    stagger: staggerMs = 45,
     delay = 0,
     ease = easeSpring,
   } = options ?? {};
 
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
 
-    const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
     const targets = Array.from(el.querySelectorAll<HTMLElement>(childSelector));
-    if (!targets.length) return;
+    if (!targets.length || prefersReduced) return;
 
-    // Set initial hidden state
-    if (!prefersReduced) {
-      targets.forEach((t) => {
-        t.style.opacity = '0';
-        t.style.transform = `translateY(${translateY}px)`;
-      });
-    }
+    const played = new WeakSet<HTMLElement>();
+    const indexMap = new Map<HTMLElement, number>();
+    targets.forEach((t, idx) => indexMap.set(t, idx));
 
     const observer = new IntersectionObserver(
       (entries) => {
-        if (played.current) return;
-        const entry = entries[0];
-        if (!entry.isIntersecting) return;
-        played.current = true;
-        observer.disconnect();
+        entries.forEach((entry) => {
+          const node = entry.target as HTMLElement;
+          if (!entry.isIntersecting || played.has(node)) return;
+          played.add(node);
+          observer.unobserve(node);
 
-        if (prefersReduced) {
-          targets.forEach((t) => {
-            t.style.opacity = '1';
-            t.style.transform = 'none';
+          const idx = indexMap.get(node) ?? 0;
+          animate(node, {
+            translateY: [Math.min(translateY, 18), 0],
+            duration: Math.min(duration, 420),
+            delay: delay + Math.min(idx, 4) * Math.min(staggerMs, 55),
+            ease,
           });
-          return;
-        }
-
-        animate(targets, {
-          opacity: [0, 1],
-          translateY: [translateY, 0],
-          duration,
-          delay: stagger(staggerMs, { start: delay }),
-          ease,
         });
       },
-      { threshold: 0.12, rootMargin: '-40px 0px' },
+      { threshold: 0.05, rootMargin: '0px 0px -20px 0px' },
     );
 
-    observer.observe(el);
+    targets.forEach((t) => observer.observe(t));
     return () => observer.disconnect();
   }, [childSelector, translateY, duration, staggerMs, delay, ease]);
 
@@ -88,59 +72,40 @@ export function useAnimeEntrance<T extends HTMLElement>(
 /**
  * animeHeroIn
  *
- * One-shot hero entrance — called on mount, not scroll-triggered.
- * Staggers the headline words, then subheadline, then CTAs.
+ * Progressive-enhancement hero entrance: content is already visible at opacity: 1
+ * on first paint for immediate LCP, and smoothly settles into place within <= 340ms.
  */
 export function animeHeroIn(container: HTMLElement) {
-  const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const prefersReduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+  if (prefersReduced) return;
 
   const words = Array.from(container.querySelectorAll<HTMLElement>('[data-hero-word]'));
   const sub = container.querySelector<HTMLElement>('[data-hero-sub]');
   const ctas = Array.from(container.querySelectorAll<HTMLElement>('[data-hero-cta]'));
 
-  if (prefersReduced) {
-    [...words, sub, ...ctas].forEach((el) => {
-      if (el) { el.style.opacity = '1'; el.style.transform = 'none'; }
-    });
-    return;
-  }
-
-  // Words: clip up from below
   if (words.length) {
-    words.forEach((w) => {
-      w.style.opacity = '0';
-      w.style.transform = 'translateY(100%)';
-    });
     animate(words, {
-      opacity: [0, 1],
-      translateY: ['100%', '0%'],
-      duration: 650,
-      delay: stagger(38, { start: 0 }),
+      translateY: ['18%', '0%'],
+      duration: 300,
+      delay: (_el, i) => i * 16,
       ease: easeSpring,
     });
   }
 
-  // Subheadline
   if (sub) {
-    sub.style.opacity = '0';
-    sub.style.transform = 'translateY(14px)';
     animate(sub, {
-      opacity: [0, 1],
-      translateY: [14, 0],
-      duration: 650,
-      delay: words.length * 38 + 60,
+      translateY: [8, 0],
+      duration: 300,
+      delay: 80,
       ease: easeSpring,
     });
   }
 
-  // CTAs
   if (ctas.length) {
-    ctas.forEach((c) => { c.style.opacity = '0'; c.style.transform = 'translateY(14px)'; });
     animate(ctas, {
-      opacity: [0, 1],
-      translateY: [14, 0],
-      duration: 550,
-      delay: stagger(80, { start: words.length * 38 + 160 }),
+      translateY: [10, 0],
+      duration: 320,
+      delay: (_el, i) => 120 + i * 40,
       ease: easeSpring,
     });
   }

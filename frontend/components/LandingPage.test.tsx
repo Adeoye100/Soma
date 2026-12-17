@@ -1,10 +1,8 @@
-import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import LandingPage from './LandingPage';
 
-// Framer Motion's useInView and useMotionValue need a real DOM; mocking
-// heavy third-party side-effects that don't affect what we're testing.
 vi.mock('gsap', () => ({
   default: {
     registerPlugin: vi.fn(),
@@ -26,26 +24,41 @@ vi.mock('./ThemeToggle', () => ({
 }));
 
 describe('LandingPage', () => {
-  it('renders brand, headline, primary CTA, and key section headings', () => {
+  afterEach(() => {
+    cleanup();
+  });
+
+  it('renders brand, immediate-LCP headline, honest CTAs, pause motion control, and key section headings', () => {
     render(
       <MemoryRouter>
         <LandingPage />
       </MemoryRouter>
     );
 
-    // Brand name appears in nav
+    // Brand name appears in nav and footer
     expect(screen.getAllByText('Somma').length).toBeGreaterThan(0);
 
-    // Hero headline words are present (rendered as individual spans)
-    expect(screen.getByText('Turn')).toBeInTheDocument();
+    // Hero headline words render immediately visible (no opacity: 0 LCP gate)
+    const firstWord = screen.getByText('Turn');
+    expect(firstWord).toBeInTheDocument();
+    expect(firstWord.style.opacity).not.toBe('0');
     expect(screen.getByText('know.')).toBeInTheDocument();
 
-    // Primary CTA
-    expect(screen.getByRole('button', { name: /Upload study material/i })).toBeInTheDocument();
+    // Honest primary CTA and visible cost/privacy reassurance
+    expect(screen.getAllByRole('button', { name: /^Start free$/i }).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Free to start/i).length).toBeGreaterThan(0);
 
-    // Workflow section heading
+    // Pause/play control for background motion (WCAG 2.2.2)
     expect(
-      screen.getByText(/From raw files to an adaptive study plan in four steps/i)
+      screen.getByRole('button', { name: /(Pause|Play) background animation/i })
+    ).toBeInTheDocument();
+
+    // Semantic anchor links in header navigation
+    expect(screen.getAllByRole('link', { name: /Study workflows/i }).length).toBeGreaterThan(0);
+
+    // Workflow section heading aligned with the 4 actual steps
+    expect(
+      screen.getByText(/From lecture notes to a graded practice exam in four steps/i)
     ).toBeInTheDocument();
 
     // Features section heading
@@ -53,14 +66,20 @@ describe('LandingPage', () => {
       screen.getByText(/Built for how exams actually work/i)
     ).toBeInTheDocument();
 
-    // FAQ section heading
+    // FAQ section heading + free tier & proctoring transparency
     expect(
       screen.getByText(/Common questions before you start/i)
     ).toBeInTheDocument();
+    expect(screen.getByText(/Is Somma free to use\?/i)).toBeInTheDocument();
 
     // Footer CTA heading
     expect(
       screen.getByText(/Ready to test yourself on your own notes/i)
     ).toBeInTheDocument();
+
+    // Clicking "Try a sample exam" ensures Live session tab is active
+    fireEvent.click(screen.getByRole('button', { name: /Try a sample exam/i }));
+    const liveTab = screen.getAllByRole('tab', { name: /Live session/i })[0];
+    expect(liveTab).toHaveAttribute('aria-selected', 'true');
   });
 });

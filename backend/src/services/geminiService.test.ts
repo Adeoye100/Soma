@@ -1,7 +1,11 @@
 import { TextSanitizer } from '@/services/file-processing/TextSanitizer';
 import {
   fetchWithBackoff,
+  callOpenRouter,
   callOpenRouterWithModels,
+  callDirectGeminiWithModels,
+  getDirectGeminiFallbackKeys,
+  clearModelCooldowns,
   parseGeminiResponse,
   classifyMaterialMode,
   buildExamPrompt,
@@ -394,7 +398,7 @@ ${sa}
     it('disables token-burning reasoning on free models and excludes retired baidu/ernie fallback', async () => {
       jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
       expect(config.openRouterFallbackModels).not.toContain('baidu/ernie-5.5-flash-preview:free');
-      expect(config.openRouterFallbackModels).toContain('meta-llama/llama-3.3-70b-instruct:free');
+      expect(config.openRouterFallbackModels).toContain('google/gemma-4-26b-a4b-it:free');
 
       let capturedBody: any = null;
       jest.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
@@ -689,6 +693,115 @@ ${sa}
         'Binary search halves the sorted array on each step. That yields O(log n) worst-case lookup time.'
       );
       expect(detectPromptInjection('Encapsulation')).toBe(false);
+    });
+  });
+
+  describe('Option A: Direct Google Gemini fallback & dead OpenRouter model cleanup', () => {
+    const savedExamKeys = process.env.GEMINI_EXAM_KEYS;
+    const savedApiKey = process.env.GEMINI_API_KEY;
+    const savedOcrKeys = process.env.GEMINI_OCR_KEYS;
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+      clearModelCooldowns();
+      if (savedExamKeys === undefined) delete process.env.GEMINI_EXAM_KEYS;
+      else process.env.GEMINI_EXAM_KEYS = savedExamKeys;
+      if (savedApiKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = savedApiKey;
+      if (savedOcrKeys === undefined) delete process.env.GEMINI_OCR_KEYS;
+      else process.env.GEMINI_OCR_KEYS = savedOcrKeys;
+    });
+
+    it('removes retired 404 free OpenRouter models from default fallback list', () => {
+      expect(config.openRouterFallbackModels).not.toContain('meta-llama/llama-3.3-70b-instruct:free');
+      expect(config.openRouterFallbackModels).not.toContain('mistralai/mistral-small-3.1-24b-instruct:free');
+      expect(config.openRouterFallbackModels).not.toContain('qwen/qwen-2.5-72b-instruct:free');
+    });
+
+    it('prioritizes dedicated GEMINI_EXAM_KEYS over GEMINI_OCR_KEYS and falls back to OCR keys only when no dedicated key is set', () => {
+      process.env.GEMINI_EXAM_KEYS = 'exam-key-1,exam-key-2';
+      process.env.GEMINI_OCR_KEYS = 'ocr-key-1';
+      expect(getDirectGeminiFallbackKeys()).toEqual({
+        keys: ['exam-key-1', 'exam-key-2'],
+        source: 'dedicated',
+      });
+
+      delete process.env.GEMINI_EXAM_KEYS;
+      delete process.env.GEMINI_API_KEY;
+      process.env.GEMINI_OCR_KEYS = 'ocr-key-1';
+      const fallback = getDirectGeminiFallbackKeys();
+      expect(fallback.keys).toContain('ocr-key-1');
+    });
+
+    it('calls Google Gemini API using x-goog-api-key header and returns OpenRouter-compatible choices', async () => {
+      jest.spyOn(winston, 'info').mockImplementation((() => winston) as any);
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      const seenHeaders: Array<Record<string, string>> = [];
+      const seenUrls: string[] = [];
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+        seenUrls.push(String(url));
+        seenHeaders.push((init?.headers as Record<string, string>) || {});
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: { parts: [{ text: '[{"question_text":"What is a stack?"}]' }] },
+                finishReason: 'STOP',
+              },
+            ],
+          }),
+          { status: 200 }
+        );
+      });
+
+      const res = await callDirectGeminiWithModels(
+        [
+          { role: 'system', content: 'Return JSON only.' },
+          { role: 'user', content: 'Generate 1 question.' },
+        ],
+        ['gemini-2.5-flash-lite'],
+        { type: 'json_object' },
+        ['direct-gemini-secret']
+      );
+
+      expect(seenUrls[0]).toContain('generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-lite:generateContent');
+      expect(seenUrls[0]).not.toContain('direct-gemini-secret');
+      expect(seenHeaders[0]['x-goog-api-key']).toBe('direct-gemini-secret');
+      expect(res.provider).toBe('google-gemini-direct');
+      expect(res.choices[0].message.content).toBe('[{"question_text":"What is a stack?"}]');
+    });
+
+    it('automatically falls back from OpenRouter 402/429 failure to direct Google Gemini via callOpenRouter', async () => {
+      process.env.GEMINI_EXAM_KEYS = 'dedicated-gemini-key';
+      jest.spyOn(winston, 'info').mockImplementation((() => winston) as any);
+      jest.spyOn(winston, 'warn').mockImplementation((() => winston) as any);
+      jest.spyOn(winston, 'error').mockImplementation((() => winston) as any);
+
+      jest.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
+        const u = String(url);
+        if (u.includes('openrouter.ai')) {
+          return new Response(JSON.stringify({ error: { message: 'Out of credits' } }), { status: 402 });
+        }
+        if (u.includes('generativelanguage.googleapis.com')) {
+          return new Response(
+            JSON.stringify({
+              candidates: [
+                {
+                  content: { parts: [{ text: '[{"question_text":"Direct Gemini fallback works"}]' }] },
+                  finishReason: 'STOP',
+                },
+              ],
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response('Not found', { status: 404 });
+      });
+
+      const result = await callOpenRouter([{ role: 'user', content: 'Generate 1 question' }]);
+      expect(result.provider).toBe('google-gemini-direct');
+      expect(result.choices[0].message.content).toContain('Direct Gemini fallback works');
     });
   });
 });

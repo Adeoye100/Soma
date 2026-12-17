@@ -278,7 +278,13 @@ export async function callOpenRouterWithModels(
 
     const isFreeRouterModel = model.endsWith(':free') || model === 'openrouter/free';
     const hasNextModel = i < candidateModels.length - 1;
-    const perAttemptTimeoutMs = hasNextModel ? 22_000 : 32_000;
+    const hasDirectGeminiSafetyNet =
+      keysOverride === apiKeys && getDirectGeminiFallbackKeys().keys.length > 0;
+    const perAttemptTimeoutMs = hasNextModel
+      ? 20_000
+      : hasDirectGeminiSafetyNet && isFreeRouterModel
+        ? 16_000
+        : 32_000;
 
     const buildRequestOptions = (includeReasoningControl: boolean): RequestInit => {
       const requestBody: any = {
@@ -324,7 +330,9 @@ export async function callOpenRouterWithModels(
       // when another candidate model is waiting instead of sleeping across multiple keys on the same pool.
       const maxRetries = hasNextModel
         ? (model.endsWith(':free') ? 0 : Math.min(keysOverride.length - 1, 1))
-        : Math.max(keysOverride.length - 1, 2);
+        : hasDirectGeminiSafetyNet && isFreeRouterModel
+          ? 0
+          : Math.max(keysOverride.length - 1, 2);
       const initialBackoff = hasNextModel ? 300 : 800;
 
       const executeAttempt = async (): Promise<any> => {
@@ -383,6 +391,10 @@ export async function callOpenRouterWithModels(
       lastError = error;
       const isTimeoutError = error?.name === 'TimeoutError' || error?.name === 'AbortError';
 
+      if (useCooldowns && isTimeoutError && hasDirectGeminiSafetyNet && isFreeRouterModel) {
+        modelCooldownUntil.set(model, Date.now() + 2 * 60 * 1000); // 2 min cooldown on slow free router when direct Gemini is ready
+      }
+
       if (useCooldowns && error instanceof NonRetryableHttpError) {
         if (error.status === 402) {
           modelCooldownUntil.set(model, Date.now() + 30 * 60 * 1000); // 30 min cooldown for out-of-credit paid model
@@ -425,17 +437,209 @@ export async function callOpenRouterWithModels(
 }
 
 /**
- * Call OpenRouter API with enhanced error handling and model fallback
+ * Option A direct Google Gemini fallback key resolver:
+ * 1) Dedicated GEMINI_EXAM_KEYS / GEMINI_API_KEY first (keeps OCR quota untouched)
+ * 2) Emergency fallback to GEMINI_OCR_KEYS only if no dedicated exam Gemini key is configured
  */
-async function callOpenRouter(
+export function getDirectGeminiFallbackKeys(): {
+  keys: string[];
+  source: 'dedicated' | 'ocr-emergency' | 'none';
+} {
+  const envExamKeys = (process.env.GEMINI_EXAM_KEYS || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+  if (envExamKeys.length > 0) {
+    return { keys: envExamKeys, source: 'dedicated' };
+  }
+
+  const singleExamKey = (process.env.GEMINI_API_KEY || config.geminiApiKey || '').trim();
+  if (singleExamKey) {
+    return { keys: [singleExamKey], source: 'dedicated' };
+  }
+
+  if (config.geminiExamKeys.length > 0) {
+    return { keys: config.geminiExamKeys, source: 'dedicated' };
+  }
+
+  const envOcrKeys = (process.env.GEMINI_OCR_KEYS || '')
+    .split(',')
+    .map((k) => k.trim())
+    .filter(Boolean);
+  if (envOcrKeys.length > 0) {
+    return { keys: envOcrKeys, source: 'ocr-emergency' };
+  }
+
+  if (config.geminiOcrKeys.length > 0) {
+    return { keys: config.geminiOcrKeys, source: 'ocr-emergency' };
+  }
+
+  return { keys: [], source: 'none' };
+}
+
+/**
+ * Direct Google Generative Language API call returning an OpenRouter-compatible
+ * `{ choices: [{ message: { content }, finish_reason }] }` payload.
+ * Sends API key via `x-goog-api-key` header (never in URL query string).
+ */
+export async function callDirectGeminiWithModels(
+  messages: any[],
+  models: string[] = config.geminiExamModels,
+  responseFormat?: { type: 'json_object' },
+  keysOverride?: string[]
+): Promise<any> {
+  const resolved = keysOverride
+    ? { keys: keysOverride.filter(Boolean), source: 'dedicated' as const }
+    : getDirectGeminiFallbackKeys();
+
+  if (resolved.keys.length === 0) {
+    throw new AIServiceError('No direct Google Gemini fallback keys configured.');
+  }
+
+  const systemParts: Array<{ text: string }> = [];
+  const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+
+  for (const msg of messages) {
+    const text =
+      typeof msg?.content === 'string'
+        ? msg.content
+        : Array.isArray(msg?.content)
+          ? msg.content.map((p: any) => (typeof p === 'string' ? p : p?.text || '')).join('\n')
+          : String(msg?.content ?? '');
+    if (!text.trim()) continue;
+
+    if (msg?.role === 'system') {
+      systemParts.push({ text });
+    } else {
+      contents.push({
+        role: msg?.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text }],
+      });
+    }
+  }
+
+  const dedupedModels = Array.from(new Set(models.map((m) => m.trim()).filter(Boolean)));
+  let lastError: unknown;
+
+  for (let mIdx = 0; mIdx < dedupedModels.length; mIdx += 1) {
+    const model = dedupedModels[mIdx];
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+
+    for (let kIdx = 0; kIdx < resolved.keys.length; kIdx += 1) {
+      const apiKey = resolved.keys[kIdx];
+      const payload: Record<string, unknown> = {
+        contents,
+        generationConfig: {
+          temperature: 0.7,
+          topP: 0.95,
+          maxOutputTokens: config.openRouterMaxTokens,
+          ...(responseFormat?.type === 'json_object'
+            ? { responseMimeType: 'application/json' }
+            : {}),
+        },
+      };
+
+      if (systemParts.length > 0) {
+        payload.systemInstruction = { parts: systemParts };
+      }
+
+      const init: RequestInit = {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': apiKey,
+        },
+        body: JSON.stringify(payload),
+      };
+
+      if (process.env.NODE_ENV !== 'test' && typeof AbortSignal?.timeout === 'function') {
+        init.signal = AbortSignal.timeout(22_000);
+      }
+
+      try {
+        const res = await fetch(endpoint, init);
+        if (!res.ok) {
+          const errText = await res.text().catch(() => '');
+          lastError = new Error(`Google Gemini HTTP ${res.status} (${model}): ${errText.slice(0, 180)}`);
+          winston.warn(
+            `[geminiService] Direct Gemini model "${model}" failed on key ${kIdx} (HTTP ${res.status}, source: ${resolved.source}).`
+          );
+          if (res.status === 404) {
+            break; // Model unavailable across all keys; move to next model immediately
+          }
+          continue;
+        }
+
+        const data = (await res.json()) as any;
+        const parts = data?.candidates?.[0]?.content?.parts;
+        const content = Array.isArray(parts)
+          ? parts.map((p: any) => (typeof p?.text === 'string' ? p.text : '')).join('').trim()
+          : '';
+
+        if (!content) {
+          lastError = new EmptyModelResponseError(model, data?.candidates?.[0]?.finishReason);
+          continue;
+        }
+
+        winston.info(
+          `[geminiService] Served exam AI request via direct Google Gemini fallback (model: "${model}", source: ${resolved.source}).`
+        );
+
+        return {
+          choices: [
+            {
+              message: { content },
+              finish_reason: 'stop',
+            },
+          ],
+          provider: 'google-gemini-direct',
+          model,
+        };
+      } catch (err) {
+        lastError = err;
+        winston.warn(
+          `[geminiService] Direct Gemini request error on model "${model}" key ${kIdx}: ${(err as Error)?.message}`
+        );
+      }
+    }
+  }
+
+  throw new AIServiceError(
+    `Direct Google Gemini fallback failed: ${(lastError as Error)?.message || 'All Gemini models failed'}`
+  );
+}
+
+/**
+ * Call OpenRouter API with automatic failover to direct Google Gemini API
+ * (Option A: dedicated GEMINI_EXAM_KEYS/GEMINI_API_KEY first, then GEMINI_OCR_KEYS emergency fallback).
+ */
+export async function callOpenRouter(
   messages: any[],
   responseFormat?: { type: 'json_object' }
 ): Promise<any> {
-  return callOpenRouterWithModels(
-    messages,
-    [config.openRouterModel, ...config.openRouterFallbackModels],
-    responseFormat
-  );
+  const openRouterModels = [config.openRouterModel, ...config.openRouterFallbackModels];
+
+  if (apiKeys.length > 0) {
+    try {
+      return await callOpenRouterWithModels(messages, openRouterModels, responseFormat);
+    } catch (openRouterErr: any) {
+      const direct = getDirectGeminiFallbackKeys();
+      if (direct.keys.length === 0) {
+        throw openRouterErr;
+      }
+      winston.warn(
+        `[geminiService] OpenRouter unavailable (${openRouterErr?.message || 'error'}). Falling back to direct Google Gemini API (source: ${direct.source}).`
+      );
+      return callDirectGeminiWithModels(messages, config.geminiExamModels, responseFormat, direct.keys);
+    }
+  }
+
+  const direct = getDirectGeminiFallbackKeys();
+  if (direct.keys.length > 0) {
+    return callDirectGeminiWithModels(messages, config.geminiExamModels, responseFormat, direct.keys);
+  }
+
+  throw new AIServiceError('No AI provider API keys configured (OPENROUTER_API_KEYS or GEMINI_EXAM_KEYS).');
 }
 
 export type MaterialMode = 'SYLLABUS_OUTLINE' | 'FULL_CONTENT';

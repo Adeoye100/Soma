@@ -34,7 +34,11 @@ interface Config {
   openRouterFallbackModels: string[];
   openRouterMaxTokens: number;
 
-  /** Credentials used exclusively by the OCR vision pipeline. */
+  /** Dedicated direct Google Gemini credentials for exam generation fallback (Option A priority 1). */
+  geminiExamKeys: string[];
+  geminiExamModels: string[];
+
+  /** Credentials used by the OCR vision pipeline (and emergency exam fallback if no dedicated exam Gemini key is set). */
   geminiOcrKeys: string[];
   geminiOcrModels: string[];
   maxOcrPdfPages: number;
@@ -135,9 +139,6 @@ export const config: Config = {
       : [
           'google/gemini-2.5-flash-lite',
           'google/gemini-3.1-flash-lite',
-          'meta-llama/llama-3.3-70b-instruct:free',
-          'mistralai/mistral-small-3.1-24b-instruct:free',
-          'qwen/qwen-2.5-72b-instruct:free',
           'google/gemma-4-26b-a4b-it:free',
           'google/gemma-4-31b-it:free',
           'openrouter/free',
@@ -145,7 +146,23 @@ export const config: Config = {
   })(),
   openRouterMaxTokens: getOptionalEnvVarAsNumber('OPENROUTER_MAX_TOKENS', 4096),
 
-  // OCR uses its own rotating Gemini credentials and never falls back to exam-generation keys.
+  geminiExamKeys: (() => {
+    const dedicated = getEnvVarAsArray('GEMINI_EXAM_KEYS');
+    if (dedicated.length > 0) return dedicated;
+    const single = getOptionalEnvVar('GEMINI_API_KEY', '');
+    return single ? [single] : [];
+  })(),
+  geminiExamModels: (() => {
+    const configured = getEnvVarAsArray('GEMINI_EXAM_MODELS');
+    return configured.length > 0
+      ? configured
+      : [
+          'gemini-2.5-flash-lite',
+          'gemini-2.5-flash',
+          'gemini-flash-lite-latest',
+        ];
+  })(),
+
   geminiOcrKeys: getEnvVarAsArray('GEMINI_OCR_KEYS'),
   geminiOcrModels: (() => {
     const configured = getEnvVarAsArray('GEMINI_OCR_MODELS');

@@ -47,6 +47,8 @@ services:
         sync: false
       - key: OPENROUTER_API_KEYS
         sync: false
+      - key: GEMINI_EXAM_KEYS
+        sync: false
       - key: GEMINI_OCR_KEYS
         sync: false
       - key: TAVILY_API_KEY

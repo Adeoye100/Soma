@@ -13,6 +13,7 @@ import AuthCallback from './pages/auth/callback';
 import { useAuth } from './context/AuthContext';
 import { useSessionHeartbeat } from './src/hooks/useSessionHeartbeat';
 import { clearAllSessionMaterials } from './utils/browserMaterialStore';
+import { clearActiveExam } from './utils/activeExamStore';
 import { setActivePinAccount } from './services/pinnedQuestions';
 
 const App: React.FC = () => {
@@ -29,6 +30,7 @@ const App: React.FC = () => {
   }, [user?.id, user]);
 
   const handleLogout = async () => {
+    clearActiveExam(currentUser?.id ?? user?.id);
     clearAllSessionMaterials();
     setActivePinAccount(null);
     try {

@@ -22,6 +22,13 @@ import {
 } from '../services/studyReminders';
 import { getDailyReminderMessage } from '../utils/studyReminderMessages';
 import { getAuthToken } from '../services/authToken';
+import {
+  PersistedActiveExam,
+  clearActiveExam,
+  getExamDurationSeconds,
+  loadActiveExam,
+  saveActiveExam,
+} from '../utils/activeExamStore';
 
 type AppState = 'setup' | 'exam' | 'results';
 
@@ -33,12 +40,25 @@ interface MainAppProps {
 
 const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => {
   const { updateDisplayName } = useAuth();
-  const [appState, setAppState] = useState<AppState>('setup');
+  const [initialActiveExam] = useState<PersistedActiveExam | null>(() =>
+    user?.id ? loadActiveExam(user.id) : null
+  );
+  const [restoredExamSession, setRestoredExamSession] = useState<PersistedActiveExam | null>(
+    initialActiveExam
+  );
+  const [appState, setAppState] = useState<AppState>(() =>
+    initialActiveExam ? 'exam' : 'setup'
+  );
   const [dashboardView, setDashboardView] = useState<DashboardView>('studio');
   const [resultsOriginView, setResultsOriginView] = useState<DashboardView>('studio');
-  const [questions, setQuestions] = useState<Question[]>([]);
-  const [examConfig, setExamConfig] = useState<ExamConfig | null>(null);
+  const [questions, setQuestions] = useState<Question[]>(() =>
+    initialActiveExam ? initialActiveExam.questions : []
+  );
+  const [examConfig, setExamConfig] = useState<ExamConfig | null>(() =>
+    initialActiveExam ? initialActiveExam.config : null
+  );
   const [currentResult, setCurrentResult] = useState<ExamResult | null>(null);
+  const lastLoadedAccountIdRef = useRef<string | undefined>(user?.id);
   const historyStorageKey = user?.id ? `examHistory::${user.id}` : 'examHistory';
   const [examHistory, setExamHistory] = useState<ExamResult[]>(() => {
     try {
@@ -171,7 +191,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     [reminderPrefs, userFirstName]
   );
 
-  // Reload account-scoped exam history whenever the authenticated subject changes
+  // Reload account-scoped exam history and active exam draft whenever the authenticated subject changes
   useEffect(() => {
     try {
       const savedHistory = localStorage.getItem(historyStorageKey);
@@ -181,11 +201,55 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     }
   }, [historyStorageKey]);
 
+  useEffect(() => {
+    if (lastLoadedAccountIdRef.current === user?.id) return;
+    lastLoadedAccountIdRef.current = user?.id;
+
+    const saved = user?.id ? loadActiveExam(user.id) : null;
+    if (saved) {
+      setRestoredExamSession(saved);
+      setQuestions(saved.questions);
+      setExamConfig(saved.config);
+      setCurrentResult(null);
+      setAppState('exam');
+    } else {
+      setRestoredExamSession(null);
+      setQuestions([]);
+      setExamConfig(null);
+      setCurrentResult(null);
+      setAppState('setup');
+    }
+  }, [user?.id]);
+
   const handleExamStart = useCallback((qs: Question[], config: ExamConfig) => {
+    const now = Date.now();
+    const totalTimeSeconds = getExamDurationSeconds(config.intensity, qs.length);
+    const examSessionId = qs[0]?.examId || `session-${now}`;
+
+    if (user?.id && qs.length > 0) {
+      const initialDraft: PersistedActiveExam = {
+        version: 1,
+        userId: user.id,
+        examSessionId,
+        questions: qs,
+        config,
+        userAnswers: Array(qs.length).fill(''),
+        currentQuestionIndex: 0,
+        totalTimeSeconds,
+        startedAt: now,
+        endsAt: now + totalTimeSeconds * 1000,
+        timeLeft: totalTimeSeconds,
+        proctoringActive: Boolean(config.proctoringEnabled),
+        savedAt: now,
+      };
+      saveActiveExam(initialDraft);
+      setRestoredExamSession(null);
+    }
+
     setQuestions(qs);
     setExamConfig(config);
     setAppState('exam');
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     try {
@@ -209,11 +273,13 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
       date: result.date || new Date().toISOString(),
     };
 
+    clearActiveExam(user?.id);
+    setRestoredExamSession(null);
     setCurrentResult(completedResult);
     setExamHistory(prev => [completedResult, ...prev.slice(0, 49)]);
     setResultsOriginView('studio');
     setAppState('results');
-  }, []);
+  }, [user?.id]);
 
   const handleViewHistoryResult = (result: ExamResult) => {
     setCurrentResult(result);
@@ -241,10 +307,12 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   }, [handleResultsNavigate]);
 
   const handleExitExam = useCallback(() => {
+    clearActiveExam(user?.id);
+    setRestoredExamSession(null);
     setQuestions([]);
     setExamConfig(null);
     setAppState('setup');
-  }, []);
+  }, [user?.id]);
 
   const handleClearHistory = useCallback(() => {
     if (window.confirm('Are you sure you want to clear all exam history? This action cannot be undone.')) {
@@ -271,6 +339,8 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     return (
       <div className="min-h-screen bg-base text-text-1">
         <ExamScreen
+          userId={user?.id}
+          initialSession={restoredExamSession}
           questions={questions}
           config={examConfig}
           onFinish={handleExamFinish}

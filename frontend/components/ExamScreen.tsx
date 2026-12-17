@@ -1,7 +1,7 @@
 
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ArrowLeft, ChevronLeft, ChevronRight, ShieldOff } from 'lucide-react';
-import { ExamConfig, Question, TimeIntensity, UserAnswer, ExamType, Evaluation } from '../types';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { ArrowLeft, ChevronLeft, ChevronRight, ShieldOff, X } from 'lucide-react';
+import { ExamConfig, Question, UserAnswer, ExamType, Evaluation } from '../types';
 import { evaluateExam } from '../services/geminiService';
 import { Button } from '@/components/ui/button';
 import { DirectionalSlide } from '@/components/ui/motion-primitives';
@@ -14,8 +14,15 @@ import {
   type ProctoringChecksSummary,
   type ProctoringSessionSummary,
 } from '../services/proctorApi';
+import {
+  getExamDurationSeconds,
+  saveActiveExam,
+  type PersistedActiveExam,
+} from '../utils/activeExamStore';
 
 interface ExamScreenProps {
+  userId?: string;
+  initialSession?: PersistedActiveExam | null;
   questions: Question[];
   config: ExamConfig;
   onFinish: (result: {
@@ -31,62 +38,172 @@ interface ExamScreenProps {
   onExit?: () => void;
 }
 
-const timePerQuestion: Record<TimeIntensity, number> = {
-  [TimeIntensity.RELAXED]: 180,
-  [TimeIntensity.MODERATE]: 90,
-  [TimeIntensity.CHALLENGING]: 45,
-};
-
-const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, onExit }) => {
-  const [currentQuestionIndex, setCurrentQuestionIndex] = useState(0);
-  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
-  const [userAnswers, setUserAnswers] = useState<UserAnswer[]>(Array(questions.length).fill(''));
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [proctoringActive, setProctoringActive] = useState<boolean>(Boolean(config.proctoringEnabled));
-  const [proctoringSummary, setProctoringSummary] = useState<ProctoringSessionSummary | undefined>(undefined);
-  const examSessionId = useMemo(
-    () => questions[0]?.examId || `session-${Date.now()}`,
-    [questions]
+const ExamScreen: React.FC<ExamScreenProps> = ({
+  userId,
+  initialSession = null,
+  questions,
+  config,
+  onFinish,
+  onExit,
+}) => {
+  const isRestoredSession = Boolean(initialSession);
+  const totalTime = useMemo(
+    () =>
+      initialSession?.totalTimeSeconds ??
+      getExamDurationSeconds(config.intensity, questions.length),
+    [initialSession?.totalTimeSeconds, config.intensity, questions.length]
   );
 
-  const totalTime = useMemo(() => timePerQuestion[config.intensity] * questions.length, [config.intensity, questions.length]);
-  const [timeLeft, setTimeLeft] = useState(totalTime);
-  const startTime = useMemo(() => Date.now(), []);
+  const [sessionTimestamps] = useState(() => {
+    const now = Date.now();
+    const startedAt = initialSession?.startedAt ?? now;
+    const endsAt = initialSession?.endsAt ?? startedAt + totalTime * 1000;
+    const remaining = Math.max(0, Math.ceil((endsAt - now) / 1000));
+    return {
+      startedAt,
+      endsAt,
+      initialTimeLeft: remaining,
+      expiredOnRestore: Boolean(initialSession && remaining <= 0),
+    };
+  });
 
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(() => {
+    const idx = initialSession?.currentQuestionIndex ?? 0;
+    return Math.max(0, Math.min(Math.max(0, questions.length - 1), idx));
+  });
+  const [slideDirection, setSlideDirection] = useState<1 | -1>(1);
+  const [userAnswers, setUserAnswers] = useState<UserAnswer[]>(() =>
+    Array.from({ length: questions.length }, (_, idx) => {
+      const saved = initialSession?.userAnswers?.[idx];
+      return typeof saved === 'string' ? saved : '';
+    })
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [proctoringActive, setProctoringActive] = useState<boolean>(() =>
+    Boolean(initialSession ? initialSession.proctoringActive : config.proctoringEnabled)
+  );
+  const [proctoringSummary, setProctoringSummary] = useState<ProctoringSessionSummary | undefined>(
+    () => initialSession?.proctoringSummary
+  );
+  const [showRestoredBanner, setShowRestoredBanner] = useState<boolean>(() => isRestoredSession);
+  const [timeLeft, setTimeLeft] = useState<number>(sessionTimestamps.initialTimeLeft);
+
+  const examSessionId = useMemo(
+    () => initialSession?.examSessionId || questions[0]?.examId || `session-${sessionTimestamps.startedAt}`,
+    [initialSession?.examSessionId, questions, sessionTimestamps.startedAt]
+  );
+
+  const isSubmittingRef = useRef(false);
+  const autoSubmittedRef = useRef(sessionTimestamps.expiredOnRestore);
+
+  const buildCurrentDraft = useCallback((): PersistedActiveExam | null => {
+    if (!userId || questions.length === 0) return null;
+    const now = Date.now();
+    const remaining = Math.max(0, Math.ceil((sessionTimestamps.endsAt - now) / 1000));
+    return {
+      version: 1,
+      userId,
+      examSessionId,
+      questions,
+      config,
+      userAnswers,
+      currentQuestionIndex,
+      totalTimeSeconds: totalTime,
+      startedAt: sessionTimestamps.startedAt,
+      endsAt: sessionTimestamps.endsAt,
+      timeLeft: remaining,
+      proctoringActive,
+      proctoringSummary,
+      savedAt: now,
+    };
+  }, [
+    userId,
+    examSessionId,
+    questions,
+    config,
+    userAnswers,
+    currentQuestionIndex,
+    totalTime,
+    sessionTimestamps.startedAt,
+    sessionTimestamps.endsAt,
+    proctoringActive,
+    proctoringSummary,
+  ]);
+
+  const latestDraftRef = useRef<PersistedActiveExam | null>(null);
+
+  // Synchronously persist draft whenever answers, question index, or proctoring state updates
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeLeft(prev => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          handleSubmit();
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (isSubmitting) return;
+    const draft = buildCurrentDraft();
+    latestDraftRef.current = draft;
+    if (draft) {
+      saveActiveExam(draft);
+    }
+  }, [buildCurrentDraft, isSubmitting]);
+
+  const persistSnapshotNow = useCallback(
+    (overrides?: { userAnswers?: UserAnswer[]; currentQuestionIndex?: number }) => {
+      if (!userId || questions.length === 0 || isSubmittingRef.current) return;
+      const now = Date.now();
+      const nextDraft: PersistedActiveExam = {
+        version: 1,
+        userId,
+        examSessionId,
+        questions,
+        config,
+        userAnswers: overrides?.userAnswers ?? userAnswers,
+        currentQuestionIndex: overrides?.currentQuestionIndex ?? currentQuestionIndex,
+        totalTimeSeconds: totalTime,
+        startedAt: sessionTimestamps.startedAt,
+        endsAt: sessionTimestamps.endsAt,
+        timeLeft: Math.max(0, Math.ceil((sessionTimestamps.endsAt - now) / 1000)),
+        proctoringActive,
+        proctoringSummary,
+        savedAt: now,
+      };
+      latestDraftRef.current = nextDraft;
+      saveActiveExam(nextDraft);
+    },
+    [
+      userId,
+      examSessionId,
+      questions,
+      config,
+      userAnswers,
+      currentQuestionIndex,
+      totalTime,
+      sessionTimestamps.startedAt,
+      sessionTimestamps.endsAt,
+      proctoringActive,
+      proctoringSummary,
+    ]
+  );
 
   const handleAnswerChange = (answer: string) => {
     setUserAnswers(prev => {
       const newAnswers = [...prev];
       newAnswers[currentQuestionIndex] = answer;
+      persistSnapshotNow({ userAnswers: newAnswers });
       return newAnswers;
     });
   };
 
   const handleNext = () => {
     if (currentQuestionIndex < questions.length - 1) {
+      const nextIdx = currentQuestionIndex + 1;
       setSlideDirection(1);
-      setCurrentQuestionIndex(prev => prev + 1);
+      setCurrentQuestionIndex(nextIdx);
+      persistSnapshotNow({ currentQuestionIndex: nextIdx });
     }
   };
 
   const handlePrev = () => {
     if (currentQuestionIndex > 0) {
+      const prevIdx = currentQuestionIndex - 1;
       setSlideDirection(-1);
-      setCurrentQuestionIndex(prev => prev - 1);
+      setCurrentQuestionIndex(prevIdx);
+      persistSnapshotNow({ currentQuestionIndex: prevIdx });
     }
   };
 
@@ -108,8 +225,11 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
   }, [config.proctoringEnabled, config.ephemeralFaceAutoDelete]);
 
   const handleSubmit = useCallback(async () => {
+    if (isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
-    const timeTaken = Math.max(0, totalTime - timeLeft);
+    const remainingNow = Math.max(0, Math.ceil((sessionTimestamps.endsAt - Date.now()) / 1000));
+    const timeTaken = Math.min(totalTime, Math.max(0, totalTime - remainingNow));
     await cleanupEphemeralProctoring();
     const resolvedChecks: ProctoringChecksSummary | undefined = config.proctoringEnabled
       ? {
@@ -160,7 +280,69 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
         proctoringChecks: resolvedChecks,
       });
     }
-  }, [questions, userAnswers, totalTime, timeLeft, onFinish, config, proctoringActive, proctoringSummary, cleanupEphemeralProctoring]);
+  }, [questions, userAnswers, totalTime, sessionTimestamps.endsAt, onFinish, config, proctoringActive, proctoringSummary, cleanupEphemeralProctoring]);
+
+  const handleSubmitRef = useRef(handleSubmit);
+  useEffect(() => {
+    handleSubmitRef.current = handleSubmit;
+  }, [handleSubmit]);
+
+  // Wall-clock countdown + mobile visibility/pagehide/beforeunload persistence hooks
+  useEffect(() => {
+    const syncClock = () => {
+      const remaining = Math.max(0, Math.ceil((sessionTimestamps.endsAt - Date.now()) / 1000));
+      setTimeLeft(remaining);
+      if (remaining <= 0 && !autoSubmittedRef.current && !isSubmittingRef.current) {
+        autoSubmittedRef.current = true;
+        void handleSubmitRef.current();
+      }
+    };
+
+    const flushDraft = () => {
+      if (isSubmittingRef.current) return;
+      const draft = latestDraftRef.current;
+      if (draft) {
+        const now = Date.now();
+        saveActiveExam({
+          ...draft,
+          timeLeft: Math.max(0, Math.ceil((sessionTimestamps.endsAt - now) / 1000)),
+          savedAt: now,
+        });
+      }
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        flushDraft();
+      } else if (document.visibilityState === 'visible') {
+        syncClock();
+      }
+    };
+
+    const handlePageHide = () => {
+      flushDraft();
+    };
+
+    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
+      flushDraft();
+      if (!isSubmittingRef.current) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    };
+
+    const timer = window.setInterval(syncClock, 1000);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handleBeforeUnload);
+
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [sessionTimestamps.endsAt]);
 
   const currentQuestion = questions[currentQuestionIndex];
   const isFillInGap =
@@ -224,6 +406,47 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
       </header>
 
       <div className="max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-5 animate-fade-in">
+        {sessionTimestamps.expiredOnRestore && (
+          <div
+            role="alert"
+            data-testid="exam-expired-restore-banner"
+            className="flex flex-wrap items-center justify-between gap-3 border border-destructive/60 bg-surface-1 px-4 py-3 text-xs sm:text-sm text-text-1"
+          >
+            <p className="text-text-1">
+              <span className="font-mono font-semibold text-destructive">[WARNING]</span>{' '}
+              Time expired while you were away. Your answers were preserved — submit your exam now.
+            </p>
+            <Button
+              size="sm"
+              onClick={handleSubmit}
+              className="bg-success border-success text-success-foreground hover:bg-success/90 shrink-0"
+            >
+              Submit Exam
+            </Button>
+          </div>
+        )}
+
+        {!sessionTimestamps.expiredOnRestore && showRestoredBanner && (
+          <div
+            role="status"
+            data-testid="exam-restored-banner"
+            className="flex items-center justify-between gap-3 border border-border bg-surface-1 px-4 py-2.5 text-xs sm:text-sm text-text-2"
+          >
+            <p>
+              <span className="font-mono font-semibold text-text-1">[INFO]</span>{' '}
+              Exam session restored. Your answers and remaining time were preserved.
+            </p>
+            <button
+              type="button"
+              onClick={() => setShowRestoredBanner(false)}
+              aria-label="Dismiss restored notice"
+              className="inline-flex size-7 shrink-0 items-center justify-center rounded-none border border-transparent text-text-3 hover:border-border hover:bg-surface-2 hover:text-text-1 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
         {(config.proctoringEnabled || proctoringActive) && (
           <ProctorMonitor
             examSessionId={examSessionId}
@@ -233,6 +456,7 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
             audioTrackingEnabled={Boolean(config.audioTrackingEnabled)}
             gazeTrackingEnabled={config.gazeTrackingEnabled !== false}
             candidateSnapshotDataUrl={config.candidateSnapshotDataUrl ?? null}
+            initialViolations={initialSession?.proctoringSummary?.violations}
             onSummaryChange={setProctoringSummary}
             onEnabledChange={setProctoringActive}
           />

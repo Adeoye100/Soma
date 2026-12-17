@@ -34,6 +34,7 @@ export interface ProctorMonitorProps {
   audioTrackingEnabled?: boolean;
   gazeTrackingEnabled?: boolean;
   candidateSnapshotDataUrl?: string | null;
+  initialViolations?: ProctoringViolationItem[];
   captureIntervalMs?: number;
   visionEngine?: FaceVisionEngine;
   onLogViolation?: (payload: LogViolationPayload) => Promise<unknown>;
@@ -88,6 +89,7 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
   audioTrackingEnabled = false,
   gazeTrackingEnabled = true,
   candidateSnapshotDataUrl = null,
+  initialViolations = [],
   captureIntervalMs = 4500,
   visionEngine,
   onLogViolation,
@@ -120,7 +122,9 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
   const [statusMessage, setStatusMessage] = useState<string>(
     initialEnabled ? 'Starting in-browser proctoring...' : 'Proctoring turned off'
   );
-  const [violations, setViolations] = useState<ProctoringViolationItem[]>([]);
+  const [violations, setViolations] = useState<ProctoringViolationItem[]>(() =>
+    Array.isArray(initialViolations) ? initialViolations : []
+  );
   const [cameraError, setCameraError] = useState<string | null>(null);
 
   const summary = useMemo(

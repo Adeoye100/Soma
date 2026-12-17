@@ -26,7 +26,7 @@ import {
   writeProctoringPreference,
 } from '../../services/proctorApi';
 import FaceEnrollmentModal from '../proctoring/FaceEnrollmentModal';
-import FaceVerifyGateModal from '../proctoring/FaceVerifyGateModal';
+import PreExamCheckModal from '../proctoring/PreExamCheckModal';
 import { extractDocumentWithMeta } from '../../utils/extractText';
 import { humanizeError } from '../../utils/errorMessages';
 import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
@@ -300,28 +300,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     };
   }, [proctoringEnabled, enrolledDescriptor]);
 
-  const handleToggleProctoring = async () => {
-    if (proctoringEnabled) {
-      setProctoringEnabled(false);
-      writeProctoringPreference(false, user?.id);
-      return;
-    }
-
-    setProctoringEnabled(true);
-    writeProctoringPreference(true, user?.id);
-
-    if (!enrolledDescriptor) {
-      try {
-        const profile = await proctorApi.getProfile();
-        if (profile.enrolled && profile.descriptor) {
-          setEnrolledDescriptor(profile.descriptor);
-        } else {
-          setShowFaceEnrollment(true);
-        }
-      } catch {
-        setShowFaceEnrollment(true);
-      }
-    }
+  const handleToggleProctoring = () => {
+    const next = !proctoringEnabled;
+    setProctoringEnabled(next);
+    writeProctoringPreference(next, user?.id);
   };
 
   const TIME_PER_INTENSITY: Record<TimeIntensity, number> = {
@@ -513,9 +495,6 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       if (finalConfig.proctoringEnabled) {
         setIsLoading(false);
         setPendingProctoredLaunch({ questions: generatedQuestions, config: finalConfig });
-        if (!enrolledDescriptor) {
-          setShowFaceEnrollment(true);
-        }
         return;
       }
 
@@ -984,16 +963,22 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
         />
       )}
 
-      {pendingProctoredLaunch && enrolledDescriptor && !showFaceEnrollment && (
-        <FaceVerifyGateModal
-          enrolledDescriptor={enrolledDescriptor}
-          onVerified={() => {
+      {pendingProctoredLaunch && !showFaceEnrollment && (
+        <PreExamCheckModal
+          onReady={(payload) => {
             const ready = pendingProctoredLaunch;
+            setEnrolledDescriptor(payload.descriptor);
             setPendingProctoredLaunch(null);
             onExamStart(ready.questions, {
               ...ready.config,
               proctoringEnabled: true,
-              enrolledDescriptor,
+              enrolledDescriptor: payload.descriptor,
+              lockdownEnabled: payload.lockdownEnabled,
+              audioTrackingEnabled: payload.audioTrackingEnabled,
+              gazeTrackingEnabled: payload.gazeTrackingEnabled,
+              ephemeralFaceAutoDelete: payload.ephemeralFaceAutoDelete,
+              candidateSnapshotDataUrl: payload.snapshotDataUrl,
+              proctoringChecks: payload.checks,
             });
           }}
           onStartWithoutProctoring={() => {
@@ -1006,9 +991,6 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               proctoringEnabled: false,
               enrolledDescriptor: null,
             });
-          }}
-          onReEnroll={() => {
-            setShowFaceEnrollment(true);
           }}
           onClose={() => {
             setPendingProctoredLaunch(null);

@@ -9,7 +9,11 @@ import Loader from './Loader';
 import QuestionPinButton from './QuestionPinButton';
 import ProctorMonitor from './ProctorMonitor';
 import { syncPinnedQuestionAnswers } from '../services/pinnedQuestions';
-import type { ProctoringSessionSummary } from '../services/proctorApi';
+import {
+  proctorApi,
+  type ProctoringChecksSummary,
+  type ProctoringSessionSummary,
+} from '../services/proctorApi';
 
 interface ExamScreenProps {
   questions: Question[];
@@ -21,6 +25,8 @@ interface ExamScreenProps {
     timeTaken: number;
     config: ExamConfig;
     proctoringSummary?: ProctoringSessionSummary;
+    candidateSnapshotDataUrl?: string | null;
+    proctoringChecks?: ProctoringChecksSummary;
   }) => void;
   onExit?: () => void;
 }
@@ -84,9 +90,40 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
     }
   };
 
+  const cleanupEphemeralProctoring = useCallback(async () => {
+    if (typeof document !== 'undefined' && document.fullscreenElement) {
+      try {
+        await document.exitFullscreen?.();
+      } catch {
+        // Ignore fullscreen exit errors
+      }
+    }
+    if (config.proctoringEnabled && config.ephemeralFaceAutoDelete !== false) {
+      try {
+        await proctorApi.deleteProfile();
+      } catch {
+        // Non-blocking auto-delete cleanup
+      }
+    }
+  }, [config.proctoringEnabled, config.ephemeralFaceAutoDelete]);
+
   const handleSubmit = useCallback(async () => {
     setIsSubmitting(true);
     const timeTaken = Math.max(0, totalTime - timeLeft);
+    await cleanupEphemeralProctoring();
+    const resolvedChecks: ProctoringChecksSummary | undefined = config.proctoringEnabled
+      ? {
+          webcamVerified: Boolean(config.proctoringChecks?.webcamVerified ?? true),
+          microphoneVerified: Boolean(config.proctoringChecks?.microphoneVerified ?? config.audioTrackingEnabled),
+          networkVerified: Boolean(config.proctoringChecks?.networkVerified ?? true),
+          faceVerified: Boolean(config.proctoringChecks?.faceVerified ?? config.enrolledDescriptor),
+          lockdownEnabled: Boolean(config.lockdownEnabled),
+          gazeTrackingEnabled: Boolean(config.gazeTrackingEnabled ?? true),
+          audioTrackingEnabled: Boolean(config.audioTrackingEnabled),
+          ephemeralAutoDeleted: config.ephemeralFaceAutoDelete !== false,
+        }
+      : undefined;
+
     try {
       const evaluations = await evaluateExam(questions, userAnswers.map(a => a || 'No answer provided.'), timeTaken);
       const hydratedQuestions = questions.map((q, idx) => ({
@@ -101,6 +138,8 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
         timeTaken,
         config: { ...config, proctoringEnabled: proctoringActive },
         proctoringSummary,
+        candidateSnapshotDataUrl: config.candidateSnapshotDataUrl ?? null,
+        proctoringChecks: resolvedChecks,
       });
     } catch {
       // Fallback: finish with safe, non-technical feedback so the UI never hangs
@@ -117,9 +156,11 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
         timeTaken,
         config: { ...config, proctoringEnabled: proctoringActive },
         proctoringSummary,
+        candidateSnapshotDataUrl: config.candidateSnapshotDataUrl ?? null,
+        proctoringChecks: resolvedChecks,
       });
     }
-  }, [questions, userAnswers, totalTime, timeLeft, onFinish, config, proctoringActive, proctoringSummary]);
+  }, [questions, userAnswers, totalTime, timeLeft, onFinish, config, proctoringActive, proctoringSummary, cleanupEphemeralProctoring]);
 
   const currentQuestion = questions[currentQuestionIndex];
   const isFillInGap =
@@ -132,6 +173,7 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
   const handleExitClick = () => {
     if (!onExit) return;
     if (window.confirm('Leave this exam? Your current answers will not be saved.')) {
+      void cleanupEphemeralProctoring();
       onExit();
     }
   };
@@ -187,6 +229,10 @@ const ExamScreen: React.FC<ExamScreenProps> = ({ questions, config, onFinish, on
             examSessionId={examSessionId}
             enrolledDescriptor={config.enrolledDescriptor ?? null}
             initialEnabled={proctoringActive}
+            lockdownEnabled={Boolean(config.lockdownEnabled)}
+            audioTrackingEnabled={Boolean(config.audioTrackingEnabled)}
+            gazeTrackingEnabled={config.gazeTrackingEnabled !== false}
+            candidateSnapshotDataUrl={config.candidateSnapshotDataUrl ?? null}
             onSummaryChange={setProctoringSummary}
             onEnabledChange={setProctoringActive}
           />

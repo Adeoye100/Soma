@@ -10,6 +10,7 @@ export interface FileValidationConfig {
   allowedExtensions: string[];
   scanForMalware: boolean;
   malwareScanEndpoint?: string;
+  malwareScanApiKey?: string;
   useLocalClamAv?: boolean;
   requireFullMalwareScan?: boolean;
 }
@@ -431,15 +432,31 @@ export class FileSecurityValidator {
     ) {
       threats.push('EXECUTABLE_ELF_HEADER');
     }
+    if (
+      buffer.length >= 4 &&
+      ((buffer[0] === 0xcf && buffer[1] === 0xfa && buffer[2] === 0xed && buffer[3] === 0xfe) ||
+        (buffer[0] === 0xce && buffer[1] === 0xfa && buffer[2] === 0xed && buffer[3] === 0xfe) ||
+        (buffer[0] === 0xca && buffer[1] === 0xfe && buffer[2] === 0xba && buffer[3] === 0xbe))
+    ) {
+      threats.push('EXECUTABLE_MACHO_HEADER');
+    }
 
     // 3. Dangerous active-script triggers inside PDFs
     const ext = originalName ? path.extname(originalName).toLowerCase() : '';
     const isPdf = ext === '.pdf' || headLatin.startsWith('%PDF-');
     if (isPdf) {
       const scanSlice = buffer.subarray(0, Math.min(buffer.length, 2 * 1024 * 1024)).toString('latin1');
-      if (/\/(?:JavaScript|JS|Launch|RichMedia)\b/i.test(scanSlice)) {
+      if (/\/(?:JavaScript|JS|Launch|RichMedia|OpenAction|AA|SubmitForm|GoToR)\b/i.test(scanSlice)) {
         threats.push('PDF_ACTIVE_CONTENT');
       }
+    }
+
+    // 4. Active SVG/XML script or XXE payloads disguised as text/markdown/images
+    if (/<svg[\s>][\s\S]{0,4096}(?:<script\b|on(?:load|error|click)\s*=)/i.test(headLatin)) {
+      threats.push('ACTIVE_SVG_SCRIPT');
+    }
+    if (/<!ENTITY\s+\S+\s+(?:SYSTEM|PUBLIC)\b/i.test(headLatin)) {
+      threats.push('XML_EXTERNAL_ENTITY');
     }
 
     if (threats.length > 0) {
@@ -575,9 +592,16 @@ export class FileSecurityValidator {
     const form = new FormData();
     form.append('file', fsx.createReadStream(filePath));
 
+    const authHeaders: Record<string, string> = {};
+    const apiKey = (this.config.malwareScanApiKey || process.env.MALWARE_SCAN_API_KEY || '').trim();
+    if (apiKey) {
+      authHeaders.Authorization = `Bearer ${apiKey}`;
+    }
+
     const response = await axios.post(endpoint, form, {
-      headers: form.getHeaders(),
-      timeout: 30000
+      headers: { ...form.getHeaders(), ...authHeaders },
+      timeout: 30000,
+      maxRedirects: 0,
     });
 
     const isExplicitlyClean = response.data?.clean === true;
@@ -593,9 +617,16 @@ export class FileSecurityValidator {
     const endpoint = assertSafeScannerEndpoint(this.config.malwareScanEndpoint || '');
     const axios = require('axios');
 
+    const headers: Record<string, string> = { 'Content-Type': 'application/octet-stream' };
+    const apiKey = (this.config.malwareScanApiKey || process.env.MALWARE_SCAN_API_KEY || '').trim();
+    if (apiKey) {
+      headers.Authorization = `Bearer ${apiKey}`;
+    }
+
     const response = await axios.post(endpoint, buffer, {
-      headers: { 'Content-Type': 'application/octet-stream' },
-      timeout: 30000
+      headers,
+      timeout: 30000,
+      maxRedirects: 0,
     });
 
     const isExplicitlyClean = response.data?.clean === true;
@@ -620,7 +651,12 @@ export class FileSecurityValidator {
 export function createFileValidationConfig(
   maxFileSize: number = 10 * 1024 * 1024,
   scanEnabled: boolean = true,
-  options?: { malwareScanEndpoint?: string; useLocalClamAv?: boolean; requireFullMalwareScan?: boolean }
+  options?: {
+    malwareScanEndpoint?: string;
+    malwareScanApiKey?: string;
+    useLocalClamAv?: boolean;
+    requireFullMalwareScan?: boolean;
+  }
 ): FileValidationConfig {
   const allowedMimeTypes = new Map<string, string[]>();
   allowedMimeTypes.set('.pdf', ['application/pdf']);
@@ -639,6 +675,7 @@ export function createFileValidationConfig(
     allowedExtensions: ['.pdf', '.docx', '.pptx', '.txt', '.md', '.png', '.jpg', '.jpeg', '.webp'],
     scanForMalware: scanEnabled,
     malwareScanEndpoint: options?.malwareScanEndpoint || undefined,
+    malwareScanApiKey: options?.malwareScanApiKey || process.env.MALWARE_SCAN_API_KEY || undefined,
     useLocalClamAv: options?.useLocalClamAv ?? false,
     requireFullMalwareScan: options?.requireFullMalwareScan ?? false,
   };

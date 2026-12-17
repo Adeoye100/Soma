@@ -8,6 +8,7 @@ import Loader from './components/Loader';
 import { User } from '@supabase/supabase-js';
 import ProtectedRoute from './components/ProtectedRoute';
 import LandingPage from './components/LandingPage';
+import VerifyCredentialPage from './components/proctoring/VerifyCredentialPage';
 import AuthCallback from './pages/auth/callback';
 import { useAuth } from './context/AuthContext';
 import { useSessionHeartbeat } from './src/hooks/useSessionHeartbeat';
@@ -59,6 +60,7 @@ const App: React.FC = () => {
       <BrowserRouter>
         <Routes>
           <Route path="/" element={<LandingPage />} />
+          <Route path="/verify/:shareId" element={<VerifyCredentialPage />} />
           <Route
             path="/login"
             element={!isAuthenticated ? <AuthContainer /> : <Navigate to="/dashboard" />}

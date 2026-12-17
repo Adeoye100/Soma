@@ -2,7 +2,7 @@ import express from 'express';
 import request from 'supertest';
 import { InMemoryProctoringStore } from '@/adapters/proctoring/in-memory-proctoring.adapter';
 import { ProctoringService } from '@/modules/proctoring';
-import { createProctoringRouter } from '@/routes/proctoring';
+import { createProctoringRouter, createPublicCredentialsRouter } from '@/routes/proctoring';
 
 function makeDescriptor(seed = 0.125): number[] {
   return Array.from({ length: 128 }, (_, i) => Number((((i % 10) * 0.05) + seed).toFixed(4)));
@@ -214,5 +214,77 @@ describe('Proctoring HTTP routes seam', () => {
     const deleteRes = await request(app).delete('/api/proctoring/profile');
     expect(deleteRes.status).toBe(503);
     expect(deleteRes.body.deleted).toBe(false);
+  });
+
+  it('logs AUDIO_ANOMALY and DEVTOOLS_SHORTCUT, mints signed shareable credentials, and serves public badge without leaking userId', async () => {
+    const store = new InMemoryProctoringStore();
+    const service = new ProctoringService(store);
+    const app = express();
+    app.use(express.json());
+    app.use('/api/credentials', createPublicCredentialsRouter(service));
+    app.use((req: any, _res, next) => {
+      req.user = { id: 'user_cred_owner' };
+      next();
+    });
+    app.use('/api/proctoring', createProctoringRouter(service));
+
+    const audioRes = await request(app)
+      .post('/api/proctoring/violations')
+      .send({
+        examSessionId: 'exam-cred-1',
+        violationType: 'AUDIO_ANOMALY',
+        reason: 'Sustained voice detected',
+      });
+    expect(audioRes.status).toBe(201);
+    expect(audioRes.body.violation.severity).toBe('medium');
+
+    const devtoolsRes = await request(app)
+      .post('/api/proctoring/violations')
+      .send({
+        examSessionId: 'exam-cred-1',
+        violationType: 'DEVTOOLS_SHORTCUT',
+        reason: 'Blocked DevTools shortcut',
+      });
+    expect(devtoolsRes.status).toBe(201);
+    expect(devtoolsRes.body.violation.severity).toBe('medium');
+
+    const issueRes = await request(app)
+      .post('/api/proctoring/credentials')
+      .send({
+        examSessionId: 'exam-cred-1',
+        examTitle: 'Algorithms Midterm',
+        subject: 'Algorithms',
+        scorePercentage: 91,
+        candidateLabel: 'Ada L.',
+        proctoringChecks: {
+          webcamVerified: true,
+          microphoneVerified: true,
+          networkVerified: true,
+          faceVerified: true,
+          lockdownEnabled: true,
+          gazeTrackingEnabled: true,
+          audioTrackingEnabled: true,
+          ephemeralAutoDeleted: true,
+        },
+      });
+
+    expect(issueRes.status).toBe(201);
+    expect(issueRes.body.shareId).toMatch(/^cred_[a-f0-9]{24}$/);
+    expect(issueRes.body.verified).toBe(true);
+    expect(issueRes.body.badgeStatus).toBe('VERIFIED_PROCTORED');
+    expect(issueRes.body.integrityScore).toBe(82); // 100 - 8 (audio) - 10 (devtools)
+    expect(issueRes.body.invitePath).toContain('/login?invite=');
+    expect(issueRes.body.userId).toBeUndefined();
+
+    // Public verification lookup succeeds without auth and leaks no userId
+    const publicRes = await request(app).get(`/api/credentials/${issueRes.body.shareId}`);
+    expect(publicRes.status).toBe(200);
+    expect(publicRes.body.verified).toBe(true);
+    expect(publicRes.body.examTitle).toBe('Algorithms Midterm');
+    expect(publicRes.body.userId).toBeUndefined();
+
+    // Rejects malformed share IDs
+    const badRes = await request(app).get('/api/credentials/not-a-valid-id');
+    expect(badRes.status).toBe(400);
   });
 });

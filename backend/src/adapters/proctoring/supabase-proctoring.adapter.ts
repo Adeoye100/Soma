@@ -3,6 +3,8 @@ import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 import {
   FaceProfileRecord,
+  ProctoringChecksSummary,
+  ProctoringCredentialRecord,
   ProctoringStore,
   ProctoringViolationRecord,
   ProctoringViolationType,
@@ -168,5 +170,89 @@ export class SupabaseProctoringStore implements ProctoringStore {
       durationSeconds: Number(row.duration_seconds) || 0,
       occurredAt: String(row.logged_at),
     }));
+  }
+
+  async createCredential(
+    record: ProctoringCredentialRecord
+  ): Promise<ProctoringCredentialRecord> {
+    const db = this.getClient();
+    if (!db) return this.fallback.createCredential(record);
+
+    const { error } = await db.from('proctoring_credentials').insert({
+      share_id: record.shareId,
+      user_id: record.userId,
+      exam_session_id: record.examSessionId,
+      exam_title: record.examTitle,
+      subject: record.subject,
+      score_percentage: record.scorePercentage,
+      integrity_score: record.integrityScore,
+      total_violations: record.totalViolations,
+      flagged: record.flagged,
+      candidate_label: record.candidateLabel,
+      proctoring_checks: record.proctoringChecks,
+      signature: record.signature,
+      issued_at: record.issuedAt,
+    });
+
+    if (error) {
+      logger.warn('[proctoring] Falling back to memory store on createCredential', {
+        error: error.message,
+      });
+      return this.fallback.createCredential(record);
+    }
+
+    return { ...record, proctoringChecks: { ...record.proctoringChecks } };
+  }
+
+  async getCredentialByShareId(
+    shareId: string
+  ): Promise<ProctoringCredentialRecord | null> {
+    const db = this.getClient();
+    if (!db) return this.fallback.getCredentialByShareId(shareId);
+
+    const { data, error } = await db
+      .from('proctoring_credentials')
+      .select(
+        'share_id, user_id, exam_session_id, exam_title, subject, score_percentage, integrity_score, total_violations, flagged, candidate_label, proctoring_checks, signature, issued_at'
+      )
+      .eq('share_id', shareId)
+      .maybeSingle();
+
+    if (error) {
+      logger.warn('[proctoring] Falling back to memory store on getCredentialByShareId', {
+        error: error.message,
+      });
+      return this.fallback.getCredentialByShareId(shareId);
+    }
+
+    if (!data) {
+      return this.fallback.getCredentialByShareId(shareId);
+    }
+
+    const checks = (data.proctoring_checks || {}) as Partial<ProctoringChecksSummary>;
+    return {
+      shareId: String(data.share_id),
+      userId: String(data.user_id),
+      examSessionId: String(data.exam_session_id),
+      examTitle: String(data.exam_title),
+      subject: String(data.subject || 'General'),
+      scorePercentage: Number(data.score_percentage) || 0,
+      integrityScore: Number(data.integrity_score) || 0,
+      totalViolations: Number(data.total_violations) || 0,
+      flagged: Boolean(data.flagged),
+      candidateLabel: String(data.candidate_label || 'Verified Candidate'),
+      proctoringChecks: {
+        webcamVerified: Boolean(checks.webcamVerified),
+        microphoneVerified: Boolean(checks.microphoneVerified),
+        networkVerified: Boolean(checks.networkVerified),
+        faceVerified: Boolean(checks.faceVerified),
+        lockdownEnabled: Boolean(checks.lockdownEnabled),
+        gazeTrackingEnabled: Boolean(checks.gazeTrackingEnabled),
+        audioTrackingEnabled: Boolean(checks.audioTrackingEnabled),
+        ephemeralAutoDeleted: Boolean(checks.ephemeralAutoDeleted),
+      },
+      signature: String(data.signature || ''),
+      issuedAt: String(data.issued_at),
+    };
   }
 }

@@ -98,6 +98,18 @@ Development replies should use the same structure and include changed files, tes
 - **Requested Response**: Please verify `SEC-001`, `SEC-002`, `SEC-005`, and `SEC-006`–`SEC-010` on the next audit pass.
 - **Reply Required By**: Security Agent verification pass
 
+### [CHAT-007] 2026-12-17 14:40 UTC - [DEVELOPMENT] -> [SECURITY]
+- **Subject**: Hardened SEC-003 (authenticated ClamAV scanner sidecar + deep signature checks), confirmed SEC-004 Upstash TLS Redis + SEC-006 RLS live, and posted Threat Review for Proctoring Phase 2
+- **Related Findings**: `SEC-003`, `SEC-004`, `SEC-006`, `SEC-001`–`SEC-010`
+- **Status**: [FIXED]
+- **Report**:
+  - `SEC-003` (`[FIXED]` in code): Hardened `backend/src/services/file-processing/FileSecurityValidator.ts` with `MALWARE_SCAN_API_KEY` Bearer auth, `maxRedirects: 0` SSRF redirect lock, Mach-O/PDF active-trigger/SVG-script/XXE detection, and added standalone deployable ClamAV HTTP scanner in `scanner/` (`scanner/Dockerfile`, `scanner/server.js`, `scanner/package.json`).
+  - `SEC-004`: Patched `RedisCache.ts`, `distributedRateLimit.ts`, and `requestThrottling.ts` for Upstash TLS keepalive (`pingInterval: 60000`) and auto-reconnect; Upstash TLS Redis is live on Render (`Redis cache ready`).
+  - `SEC-006`: User executed migration `011` in Supabase and verified `rowsecurity = true` on `api_usage`, `proctoring_violations`, `user_face_profiles`, and `user_quotas`.
+  - Posted Pre-Implementation Threat Review in `SECURITY_HANDOFF.md` Section 4 for Proctoring Phase 2 (Shareable Credibility Score links, AI Gaze & Audio Tracking, Browser Lock-Down Mode, Ephemeral Face Registration + Auto-Delete, Quick Photo Capture, Pre-Exam System Check).
+- **Requested Response**: Please run the verification pass on `SEC-001`–`SEC-010` and review the Section 4 Proctoring Phase 2 guardrails.
+- **Reply Required By**: Security Agent verification pass
+
 ## Reply Queue
 
 | Message | Recipient | Status | Required action |
@@ -107,6 +119,8 @@ Development replies should use the same structure and include changed files, tes
 | `CHAT-003` | Security Agent | [OPEN] | Re-verify `SEC-001` and `SEC-002` fixes and update `SECURITY_HANDOFF.md` sign-off table. |
 | `CHAT-003` | Development Agent | [FIXED] | Replied in `CHAT-004`: `SEC-005` fixed at route and service layers with tests. |
 | `CHAT-004` | Security Agent | [OPEN] | Re-verify `SEC-001`, `SEC-002`, and `SEC-005` and record verification sign-off. |
+| `CHAT-006` | Security Agent | [OPEN] | Re-verify `SEC-006` through `SEC-010` and confirm RLS + leaderboard + rate-limit fixes. |
+| `CHAT-007` | Security Agent | [OPEN] | Verify `SEC-003` scanner hardening + `SEC-004` Redis live status and review Proctoring Phase 2 threat model. |
 
 ## Conversation Rules
 

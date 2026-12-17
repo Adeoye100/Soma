@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import {
   FaceProfileRecord,
+  ProctoringCredentialRecord,
   ProctoringStore,
   ProctoringViolationRecord,
 } from '@/seams/proctoring-store';
@@ -8,6 +9,7 @@ import {
 export class InMemoryProctoringStore implements ProctoringStore {
   private readonly profiles = new Map<string, FaceProfileRecord>();
   private readonly violations: ProctoringViolationRecord[] = [];
+  private readonly credentials = new Map<string, ProctoringCredentialRecord>();
 
   async getFaceProfile(userId: string): Promise<FaceProfileRecord | null> {
     const found = this.profiles.get(userId);
@@ -46,5 +48,25 @@ export class InMemoryProctoringStore implements ProctoringStore {
       .filter((v) => v.examSessionId === examSessionId && v.userId === userId)
       .slice(0, 200)
       .map((v) => ({ ...v }));
+  }
+
+  async createCredential(
+    record: ProctoringCredentialRecord
+  ): Promise<ProctoringCredentialRecord> {
+    const copy: ProctoringCredentialRecord = {
+      ...record,
+      proctoringChecks: { ...record.proctoringChecks },
+    };
+    this.credentials.set(record.shareId, copy);
+    return { ...copy, proctoringChecks: { ...copy.proctoringChecks } };
+  }
+
+  async getCredentialByShareId(
+    shareId: string
+  ): Promise<ProctoringCredentialRecord | null> {
+    const found = this.credentials.get(shareId);
+    return found
+      ? { ...found, proctoringChecks: { ...found.proctoringChecks } }
+      : null;
   }
 }

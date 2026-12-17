@@ -8,6 +8,7 @@ export interface FrameObservation {
   faceCount: number;
   descriptor: number[] | null;
   headYaw: number;
+  headPitch?: number;
 }
 
 export interface FaceMatchResult {
@@ -31,6 +32,7 @@ export interface FaceVisionEngine {
 export const FACE_MODELS_BASE_URL = '/models';
 export const DEFAULT_FACE_MATCH_THRESHOLD = 0.58;
 export const LOOKING_AWAY_YAW_THRESHOLD = 0.34;
+export const LOOKING_AWAY_PITCH_THRESHOLD = 0.36;
 
 export function computeDescriptorDistance(a: readonly number[], b: readonly number[]): number {
   if (a.length !== b.length || a.length === 0) {
@@ -70,6 +72,19 @@ export function estimateHeadYaw(coords: {
   return Math.max(-1, Math.min(1, Number(offset.toFixed(3))));
 }
 
+export function estimateHeadPitch(coords: {
+  eyesMidY: number;
+  noseY: number;
+  jawBottomY: number;
+}): number {
+  const faceHeight = Math.abs(coords.jawBottomY - coords.eyesMidY);
+  if (faceHeight < 1) return 0;
+  // Neutral nose-to-eyes ratio is ~0.38 of eye-to-chin height; deviations indicate looking up or down
+  const ratio = (coords.noseY - coords.eyesMidY) / faceHeight;
+  const normalized = (ratio - 0.38) / 0.38;
+  return Math.max(-1, Math.min(1, Number(normalized.toFixed(3))));
+}
+
 export function classifyFrameObservation(
   observation: FrameObservation,
   enrolledDescriptor: readonly number[] | null,
@@ -107,7 +122,21 @@ export function classifyFrameObservation(
     return {
       status: 'warning',
       violationType: 'LOOKING_AWAY',
-      reason: 'Face turned away from screen',
+      reason: 'Gaze or head turned horizontally away from screen',
+    };
+  }
+
+  if (
+    typeof observation.headPitch === 'number' &&
+    Math.abs(observation.headPitch) > LOOKING_AWAY_PITCH_THRESHOLD
+  ) {
+    return {
+      status: 'warning',
+      violationType: 'LOOKING_AWAY',
+      reason:
+        observation.headPitch > 0
+          ? 'Gaze directed downward away from exam screen'
+          : 'Gaze directed upward away from exam screen',
     };
   }
 
@@ -174,10 +203,14 @@ export function createBrowserFaceVisionEngine(): FaceVisionEngine {
       const leftEyePts = primary.landmarks.getLeftEye();
       const rightEyePts = primary.landmarks.getRightEye();
       const nosePts = primary.landmarks.getNose();
+      const jawPts = primary.landmarks.getJawOutline();
 
       const avgX = (pts: Array<{ x: number }>) =>
         pts.length > 0 ? pts.reduce((sum, p) => sum + p.x, 0) / pts.length : 0;
-      const noseTip = nosePts[Math.floor(nosePts.length / 2)] || nosePts[0] || { x: 0 };
+      const avgY = (pts: Array<{ y: number }>) =>
+        pts.length > 0 ? pts.reduce((sum, p) => sum + p.y, 0) / pts.length : 0;
+      const noseTip = nosePts[Math.floor(nosePts.length / 2)] || nosePts[0] || { x: 0, y: 0 };
+      const jawBottom = jawPts[Math.floor(jawPts.length / 2)] || jawPts[0] || { y: 0 };
 
       const headYaw = estimateHeadYaw({
         leftEyeX: avgX(leftEyePts),
@@ -185,10 +218,17 @@ export function createBrowserFaceVisionEngine(): FaceVisionEngine {
         noseX: noseTip.x,
       });
 
+      const headPitch = estimateHeadPitch({
+        eyesMidY: (avgY(leftEyePts) + avgY(rightEyePts)) / 2,
+        noseY: noseTip.y,
+        jawBottomY: jawBottom.y,
+      });
+
       return {
         faceCount: detections.length,
         descriptor: primary.descriptor ? Array.from(primary.descriptor) : null,
         headYaw,
+        headPitch,
       };
     },
   };

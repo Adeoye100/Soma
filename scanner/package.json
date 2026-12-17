@@ -1,0 +1,13 @@
+{
+  "name": "somma-malware-scanner",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Standalone authenticated ClamAV HTTP scanning service for Somma backend (SEC-003).",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

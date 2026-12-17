@@ -8,14 +8,17 @@ import {
   ArrowUp,
   BarChart3,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
+  Copy,
   Download,
   ExternalLink,
   FolderArchive,
   Home,
   Layers,
   RotateCw,
+  Share2,
   ShieldAlert,
   ShieldCheck,
   XCircle,
@@ -30,6 +33,7 @@ import {
 } from '@/components/ui/motion-primitives';
 import QuestionPinButton from './QuestionPinButton';
 import { formatPinnedAnswer } from '../services/pinnedQuestions';
+import { PublicCredentialView, proctorApi } from '../services/proctorApi';
 
 declare global {
   interface Window {
@@ -92,9 +96,41 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
     const [downloadError, setDownloadError] = useState<string | null>(null);
     const [reviewFilter, setReviewFilter] = useState<'all' | 'incorrect' | 'correct'>('all');
     const [collapsedCards, setCollapsedCards] = useState<Record<number, boolean>>({});
+    const [sharedCredential, setSharedCredential] = useState<PublicCredentialView | null>(null);
+    const [isSharingBadge, setIsSharingBadge] = useState(false);
+    const [shareError, setShareError] = useState<string | null>(null);
+    const [copiedField, setCopiedField] = useState<'badge' | 'invite' | null>(null);
 
     const toggleCardCollapse = (idx: number) => {
         setCollapsedCards((prev) => ({ ...prev, [idx]: !prev[idx] }));
+    };
+
+    const handleShareCredential = async () => {
+        if (!result.proctoringSummary || isSharingBadge) return;
+        setIsSharingBadge(true);
+        setShareError(null);
+        try {
+            const issued = await proctorApi.issueCredential({
+                examSessionId: result.proctoringSummary.examSessionId,
+                examTitle: config.title || 'Proctored Practice Exam',
+                subject: config.topics?.split(',')[0]?.trim() || config.title || 'General',
+                scorePercentage: Math.round(accuracy),
+                proctoringChecks: result.proctoringChecks || config.proctoringChecks,
+            });
+            setSharedCredential(issued);
+        } catch {
+            setShareError('Could not generate a shareable badge right now. Please try again.');
+        } finally {
+            setIsSharingBadge(false);
+        }
+    };
+
+    const handleCopyLink = (kind: 'badge' | 'invite', path: string) => {
+        const origin = typeof window !== 'undefined' ? window.location.origin : '';
+        const fullUrl = `${origin}${path}`;
+        void navigator.clipboard?.writeText(fullUrl).catch(() => {});
+        setCopiedField(kind);
+        window.setTimeout(() => setCopiedField((prev) => (prev === kind ? null : prev)), 2000);
     };
     const { questions, evaluations, config } = result;
 
@@ -382,24 +418,92 @@ main{max-width:900px;margin:0 auto;padding:40px 24px}h1{margin:0 0 24px;font-siz
                             }`}
                           >
                             <div className="flex flex-wrap items-center justify-between gap-3">
-                              <div className="flex items-center gap-2">
-                                {result.proctoringSummary.flagged ? (
-                                  <ShieldAlert className="size-4 text-red-500" aria-hidden="true" />
-                                ) : (
-                                  <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />
+                              <div className="flex items-center gap-3">
+                                {result.candidateSnapshotDataUrl && (
+                                  <img
+                                    src={result.candidateSnapshotDataUrl}
+                                    alt="Verified candidate session photo"
+                                    data-testid="results-candidate-photo"
+                                    className="w-12 h-9 object-cover border border-border shrink-0"
+                                  />
                                 )}
-                                <h2 className="text-sm font-semibold text-text-1">
-                                  Exam Integrity Summary
-                                </h2>
-                                <span className="text-xs font-mono text-text-3">
-                                  {result.proctoringSummary.flagged ? '[Flagged]' : '[Verified]'}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  {result.proctoringSummary.flagged ? (
+                                    <ShieldAlert className="size-4 text-red-500" aria-hidden="true" />
+                                  ) : (
+                                    <ShieldCheck className="size-4 text-emerald-500" aria-hidden="true" />
+                                  )}
+                                  <h2 className="text-sm font-semibold text-text-1">
+                                    Exam Integrity Summary
+                                  </h2>
+                                  <span className="text-xs font-mono text-text-3">
+                                    {result.proctoringSummary.flagged ? '[Flagged]' : '[Verified]'}
+                                  </span>
+                                  {result.proctoringChecks?.ephemeralAutoDeleted && (
+                                    <span className="text-[10px] font-mono px-1.5 py-0.5 border border-border bg-surface-2 text-text-2">
+                                      [Face Data Auto-Deleted]
+                                    </span>
+                                  )}
+                                </div>
                               </div>
-                              <span className="text-xs font-mono font-semibold tabular-nums text-text-1">
-                                {result.proctoringSummary.integrityScore}% Integrity · {result.proctoringSummary.totalViolations}{' '}
-                                {result.proctoringSummary.totalViolations === 1 ? 'event' : 'events'}
-                              </span>
+                              <div className="flex flex-wrap items-center gap-2.5">
+                                <span className="text-xs font-mono font-semibold tabular-nums text-text-1">
+                                  {result.proctoringSummary.integrityScore}% Integrity · {result.proctoringSummary.totalViolations}{' '}
+                                  {result.proctoringSummary.totalViolations === 1 ? 'event' : 'events'}
+                                </span>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => void handleShareCredential()}
+                                  loading={isSharingBadge}
+                                  data-testid="share-credibility-badge-btn"
+                                >
+                                  <Share2 className="size-3.5" aria-hidden="true" />
+                                  <span>{sharedCredential ? 'Badge Ready' : 'Share Verified Badge'}</span>
+                                </Button>
+                              </div>
                             </div>
+
+                            {shareError && (
+                              <p className="mt-2 text-xs text-red-400" role="alert">{shareError}</p>
+                            )}
+
+                            {sharedCredential && (
+                              <div
+                                data-testid="shared-credential-panel"
+                                className="mt-3 pt-3 border-t border-border grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs"
+                              >
+                                <div className="flex items-center justify-between gap-2 border border-border bg-surface-1 px-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="text-[10px] font-mono uppercase text-text-3">Verified Badge Link</p>
+                                    <p className="font-mono text-text-1 truncate">{sharedCredential.verifyPath}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyLink('badge', sharedCredential.verifyPath)}
+                                    className="inline-flex h-7 items-center gap-1 px-2 border border-border bg-surface-2 text-text-1 hover:bg-surface-3 shrink-0"
+                                  >
+                                    {copiedField === 'badge' ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                                    <span>{copiedField === 'badge' ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 border border-border bg-surface-1 px-3 py-2">
+                                  <div className="min-w-0">
+                                    <p className="text-[10px] font-mono uppercase text-text-3">New User Exam Invite</p>
+                                    <p className="font-mono text-text-1 truncate">{sharedCredential.invitePath}</p>
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCopyLink('invite', sharedCredential.invitePath)}
+                                    className="inline-flex h-7 items-center gap-1 px-2 border border-border bg-surface-2 text-text-1 hover:bg-surface-3 shrink-0"
+                                  >
+                                    {copiedField === 'invite' ? <Check className="size-3 text-emerald-500" /> : <Copy className="size-3" />}
+                                    <span>{copiedField === 'invite' ? 'Copied' : 'Copy'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            )}
 
                             {result.proctoringSummary.violations.length > 0 ? (
                               <ul className="mt-3 space-y-1.5 text-xs text-text-2 border-t border-border pt-3">

@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CameraOff, Maximize2, ShieldAlert, ShieldCheck, ShieldOff } from 'lucide-react';
+import {
+  Camera,
+  CameraOff,
+  Eye,
+  Lock,
+  Maximize2,
+  Mic,
+  MicOff,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldOff,
+} from 'lucide-react';
 import {
   LogViolationPayload,
   ProctoringSessionSummary,
@@ -19,6 +30,10 @@ export interface ProctorMonitorProps {
   examSessionId: string;
   enrolledDescriptor: number[] | null;
   initialEnabled?: boolean;
+  lockdownEnabled?: boolean;
+  audioTrackingEnabled?: boolean;
+  gazeTrackingEnabled?: boolean;
+  candidateSnapshotDataUrl?: string | null;
   captureIntervalMs?: number;
   visionEngine?: FaceVisionEngine;
   onLogViolation?: (payload: LogViolationPayload) => Promise<unknown>;
@@ -31,6 +46,8 @@ const PENALTY_MAP: Record<ProctoringViolationType, number> = {
   MULTIPLE_FACES: 20,
   FACE_MISMATCH: 20,
   LOOKING_AWAY: 6,
+  AUDIO_ANOMALY: 8,
+  DEVTOOLS_SHORTCUT: 10,
   TAB_SWITCH: 8,
   WINDOW_BLUR: 5,
   FULLSCREEN_EXIT: 10,
@@ -67,6 +84,10 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
   examSessionId,
   enrolledDescriptor,
   initialEnabled = true,
+  lockdownEnabled = false,
+  audioTrackingEnabled = false,
+  gazeTrackingEnabled = true,
+  candidateSnapshotDataUrl = null,
   captureIntervalMs = 4500,
   visionEngine,
   onLogViolation,
@@ -80,13 +101,19 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioBarRef = useRef<HTMLDivElement | null>(null);
   const isAnalyzingRef = useRef(false);
+  const lastLockdownEventRef = useRef<number>(0);
+  const lastAudioViolationRef = useRef<number>(0);
   const wasFullscreenRef = useRef<boolean>(
     typeof document !== 'undefined' ? Boolean(document.fullscreenElement) : false
   );
 
   const [enabled, setEnabled] = useState<boolean>(initialEnabled);
   const [cameraReady, setCameraReady] = useState<boolean>(false);
+  const [micActive, setMicActive] = useState<boolean>(false);
+  const [lockdownBreached, setLockdownBreached] = useState<boolean>(false);
   const [status, setStatus] = useState<'normal' | 'warning' | 'malpractice' | 'paused'>(
     initialEnabled ? 'normal' : 'paused'
   );
@@ -110,10 +137,15 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    if (audioCtxRef.current) {
+      void audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
     if (videoRef.current) {
       videoRef.current.srcObject = null;
     }
     setCameraReady(false);
+    setMicActive(false);
   }, []);
 
   const recordViolation = useCallback(
@@ -178,10 +210,27 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
         if (!navigator.mediaDevices?.getUserMedia) {
           throw new Error('Camera unavailable in this browser');
         }
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
-          audio: false,
-        });
+        let stream: MediaStream;
+        let hasAudio = false;
+        if (audioTrackingEnabled) {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+              audio: true,
+            });
+            hasAudio = stream.getAudioTracks ? stream.getAudioTracks().length > 0 : false;
+          } catch {
+            stream = await navigator.mediaDevices.getUserMedia({
+              video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+              audio: false,
+            });
+          }
+        } else {
+          stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 320 }, height: { ideal: 240 }, facingMode: 'user' },
+            audio: false,
+          });
+        }
 
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
@@ -196,12 +245,14 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
 
         if (!cancelled) {
           setCameraReady(true);
+          setMicActive(hasAudio);
           setStatus('normal');
           setStatusMessage('Face verified and monitoring active');
         }
       } catch (err) {
         if (cancelled) return;
         setCameraReady(false);
+        setMicActive(false);
         setStatus('warning');
         setStatusMessage('Camera unavailable (browser integrity checks active)');
         setCameraError(humanizeError(err, 'camera'));
@@ -214,7 +265,83 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
       cancelled = true;
       stopCameraTracks();
     };
-  }, [enabled, engine, stopCameraTracks]);
+  }, [enabled, audioTrackingEnabled, engine, stopCameraTracks]);
+
+  // Local AI Audio Tracking (Web Audio voice-band RMS energy detection, zero audio uploaded)
+  useEffect(() => {
+    if (!enabled || !audioTrackingEnabled || !micActive || !streamRef.current) return;
+    const AudioCtxCtor =
+      typeof window !== 'undefined'
+        ? window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+        : undefined;
+    if (!AudioCtxCtor) return;
+
+    let ctx: AudioContext | null = null;
+    let analyser: AnalyserNode | null = null;
+    let sustainedFrames = 0;
+
+    try {
+      ctx = new AudioCtxCtor();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(streamRef.current);
+      analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      source.connect(analyser);
+    } catch {
+      return;
+    }
+
+    const freqData = new Uint8Array(analyser.frequencyBinCount);
+    const interval = window.setInterval(() => {
+      if (!analyser || !ctx) return;
+      analyser.getByteFrequencyData(freqData);
+      // Sample human voice band (~300Hz to ~3400Hz)
+      const binHz = ctx.sampleRate / analyser.fftSize;
+      const startBin = Math.max(1, Math.floor(300 / binHz));
+      const endBin = Math.min(freqData.length - 1, Math.ceil(3400 / binHz));
+      let sum = 0;
+      let count = 0;
+      for (let i = startBin; i <= endBin; i += 1) {
+        sum += freqData[i];
+        count += 1;
+      }
+      const avgLevel = count > 0 ? sum / (count * 255) : 0;
+
+      if (audioBarRef.current) {
+        audioBarRef.current.style.transform = `scaleX(${Math.max(0.04, Math.min(1, avgLevel * 2.5))})`;
+      }
+
+      if (avgLevel > 0.24) {
+        sustainedFrames += 1;
+      } else {
+        sustainedFrames = Math.max(0, sustainedFrames - 1);
+      }
+
+      // 6 consecutive 400ms frames (~2.4s sustained voice/speech energy)
+      const now = Date.now();
+      if (sustainedFrames >= 6 && now - lastAudioViolationRef.current > 12_000) {
+        sustainedFrames = 0;
+        lastAudioViolationRef.current = now;
+        setStatus('warning');
+        setStatusMessage('Sustained speech or background audio detected');
+        void recordViolation(
+          'AUDIO_ANOMALY',
+          'medium',
+          'Sustained voice-band audio detected during exam',
+          1
+        );
+      }
+    }, 400);
+
+    return () => {
+      window.clearInterval(interval);
+      if (ctx) {
+        void ctx.close().catch(() => {});
+        if (audioCtxRef.current === ctx) audioCtxRef.current = null;
+      }
+    };
+  }, [enabled, audioTrackingEnabled, micActive, recordViolation]);
 
   // Periodic local frame inspection (never uploads raw frames)
   useEffect(() => {
@@ -226,7 +353,10 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
       isAnalyzingRef.current = true;
       try {
         const observation = await engine.analyzeFrame(videoEl);
-        const verdict = classifyFrameObservation(observation, enrolledDescriptor);
+        const effectiveObservation = gazeTrackingEnabled
+          ? observation
+          : { ...observation, headYaw: 0, headPitch: 0 };
+        const verdict = classifyFrameObservation(effectiveObservation, enrolledDescriptor);
 
         setStatus(verdict.status);
         setStatusMessage(verdict.reason);
@@ -249,9 +379,9 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
     }, captureIntervalMs);
 
     return () => window.clearInterval(timer);
-  }, [enabled, cameraReady, captureIntervalMs, engine, enrolledDescriptor, recordViolation]);
+  }, [enabled, cameraReady, captureIntervalMs, engine, enrolledDescriptor, gazeTrackingEnabled, recordViolation]);
 
-  // Browser integrity listeners (tab switch, window blur, fullscreen exit, copy/paste)
+  // Browser integrity & Browser Lock-Down Mode listeners
   useEffect(() => {
     if (!enabled) return;
 
@@ -276,33 +406,92 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
       if (wasFullscreenRef.current && !isNowFullscreen) {
         setStatus('warning');
         setStatusMessage('Exited fullscreen mode');
+        if (lockdownEnabled) {
+          setLockdownBreached(true);
+        }
         void recordViolation('FULLSCREEN_EXIT', 'medium', 'Exited fullscreen mode during exam', 1);
+      } else if (isNowFullscreen) {
+        setLockdownBreached(false);
       }
       wasFullscreenRef.current = isNowFullscreen;
     };
 
-    const handleCopy = () => {
+    const handleCopy = (e: Event) => {
+      if (lockdownEnabled) {
+        e.preventDefault();
+      }
       setStatus('warning');
       setStatusMessage('Clipboard action detected');
       void recordViolation('COPY_PASTE', 'medium', 'Clipboard copy attempted during exam', 1);
+    };
+
+    const handleBlockedClipboard = (e: Event) => {
+      if (!lockdownEnabled) return;
+      e.preventDefault();
+      const now = Date.now();
+      if (now - lastLockdownEventRef.current > 4000) {
+        lastLockdownEventRef.current = now;
+        setStatus('warning');
+        setStatusMessage('Clipboard / context action blocked by Lock-Down Mode');
+        void recordViolation('COPY_PASTE', 'medium', 'Blocked cut/paste/context action in Lock-Down Mode', 1);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!lockdownEnabled) return;
+      const key = e.key.toLowerCase();
+      const mod = e.ctrlKey || e.metaKey;
+      const isDevtools =
+        e.key === 'F12' ||
+        (mod && e.shiftKey && (key === 'i' || key === 'j' || key === 'c')) ||
+        (mod && key === 'u');
+
+      if (isDevtools) {
+        e.preventDefault();
+        const now = Date.now();
+        if (now - lastLockdownEventRef.current > 4000) {
+          lastLockdownEventRef.current = now;
+          setStatus('warning');
+          setStatusMessage('Blocked developer shortcut in Lock-Down Mode');
+          void recordViolation(
+            'DEVTOOLS_SHORTCUT',
+            'medium',
+            'Blocked DevTools / inspect shortcut during Lock-Down Mode',
+            1
+          );
+        }
+      }
     };
 
     document.addEventListener('visibilitychange', handleVisibility);
     window.addEventListener('blur', handleWindowBlur);
     document.addEventListener('fullscreenchange', handleFullscreenChange);
     document.addEventListener('copy', handleCopy);
+    if (lockdownEnabled) {
+      document.addEventListener('cut', handleBlockedClipboard);
+      document.addEventListener('paste', handleBlockedClipboard);
+      document.addEventListener('contextmenu', handleBlockedClipboard);
+      window.addEventListener('keydown', handleKeyDown);
+    }
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('blur', handleWindowBlur);
       document.removeEventListener('fullscreenchange', handleFullscreenChange);
       document.removeEventListener('copy', handleCopy);
+      if (lockdownEnabled) {
+        document.removeEventListener('cut', handleBlockedClipboard);
+        document.removeEventListener('paste', handleBlockedClipboard);
+        document.removeEventListener('contextmenu', handleBlockedClipboard);
+        window.removeEventListener('keydown', handleKeyDown);
+      }
     };
-  }, [enabled, recordViolation]);
+  }, [enabled, lockdownEnabled, recordViolation]);
 
   const handleRequestFullscreen = () => {
     try {
-      void document.documentElement.requestFullscreen?.();
+      setLockdownBreached(false);
+      void document.documentElement.requestFullscreen?.()?.catch?.(() => {});
     } catch {
       // Ignore browser-blocked fullscreen requests
     }
@@ -402,18 +591,100 @@ export const ProctorMonitor: React.FC<ProctorMonitorProps> = ({
             />
           </div>
         )}
+        {enabled && candidateSnapshotDataUrl && (
+          <div className="hidden sm:block relative w-20 h-16 shrink-0 border border-border bg-[#1e1e1c] overflow-hidden" title="Verified session photo">
+            <img
+              src={candidateSnapshotDataUrl}
+              alt="Verified test-taker"
+              data-testid="proctor-verified-snapshot"
+              className="w-full h-full object-cover"
+            />
+          </div>
+        )}
         <div className="flex-1 min-w-0">
           <p className="text-xs text-text-1 font-medium truncate">{statusMessage}</p>
-          <p className="text-[11px] text-text-3 mt-0.5">
-            {enabled
-              ? 'Local browser check · No photos uploaded.'
-              : 'Camera stopped. Turn back on anytime.'}
-          </p>
+          <div className="mt-1 flex flex-wrap items-center gap-2 text-[10px] font-mono text-text-3">
+            {enabled ? (
+              <>
+                <span>Local check · Zero uploads</span>
+                {lockdownEnabled && (
+                  <span className="inline-flex items-center gap-1 border border-border bg-surface-2 px-1.5 py-0.5 text-text-2">
+                    <Lock className="size-2.5" aria-hidden="true" />
+                    <span>Lock-Down</span>
+                  </span>
+                )}
+                {gazeTrackingEnabled && (
+                  <span className="inline-flex items-center gap-1 border border-border bg-surface-2 px-1.5 py-0.5 text-text-2">
+                    <Eye className="size-2.5" aria-hidden="true" />
+                    <span>Gaze AI</span>
+                  </span>
+                )}
+                {audioTrackingEnabled && (
+                  <span className="inline-flex items-center gap-1.5 border border-border bg-surface-2 px-1.5 py-0.5 text-text-2">
+                    {micActive ? (
+                      <Mic className="size-2.5 text-emerald-500" aria-hidden="true" />
+                    ) : (
+                      <MicOff className="size-2.5 text-text-3" aria-hidden="true" />
+                    )}
+                    <span>Audio</span>
+                    <span className="w-8 h-1 bg-surface-3 overflow-hidden inline-block">
+                      <span
+                        ref={audioBarRef}
+                        className="block h-full w-full origin-left bg-primary"
+                        style={{ transform: 'scaleX(0.08)' }}
+                      />
+                    </span>
+                  </span>
+                )}
+              </>
+            ) : (
+              <span>Camera stopped. Turn back on anytime.</span>
+            )}
+          </div>
           {cameraError && enabled && (
             <p className="text-[11px] text-amber-500 mt-1">{cameraError}</p>
           )}
         </div>
       </div>
+
+      {/* Browser Lock-Down Fullscreen Recovery Overlay */}
+      {enabled && lockdownEnabled && lockdownBreached && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1e1e1c]/90 backdrop-blur-md p-4"
+          role="alertdialog"
+          aria-modal="true"
+          data-testid="lockdown-breach-overlay"
+        >
+          <div className="max-w-md w-full border border-border bg-surface-1 p-6 space-y-4 text-text-1">
+            <div className="flex items-center gap-2.5">
+              <Lock className="size-5 text-amber-500 shrink-0" aria-hidden="true" />
+              <h3 className="text-base font-semibold">Browser Lock-Down Interrupted</h3>
+            </div>
+            <p className="text-xs text-text-2 leading-relaxed">
+              Fullscreen mode was exited during a locked-down proctored exam. Return to fullscreen to continue your verified attempt.
+            </p>
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => {
+                  setLockdownBreached(false);
+                  void handleToggleEnabled();
+                }}
+                className="h-9 px-3 text-xs border border-border bg-surface-2 text-text-2 hover:text-text-1"
+              >
+                Continue unproctored
+              </button>
+              <button
+                type="button"
+                onClick={handleRequestFullscreen}
+                className="h-9 px-4 text-xs font-semibold border border-primary bg-primary text-primary-foreground"
+              >
+                Return to Fullscreen
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {violations.length > 0 && (
         <div className="border-t border-border pt-2 flex items-center justify-between text-[11px] font-mono text-text-2">

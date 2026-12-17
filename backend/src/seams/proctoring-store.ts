@@ -13,6 +13,8 @@ export type ProctoringViolationType =
   | 'MULTIPLE_FACES'
   | 'FACE_MISMATCH'
   | 'LOOKING_AWAY'
+  | 'AUDIO_ANOMALY'
+  | 'DEVTOOLS_SHORTCUT'
   | 'TAB_SWITCH'
   | 'WINDOW_BLUR'
   | 'FULLSCREEN_EXIT'
@@ -41,6 +43,33 @@ export interface ProctoringViolationRecord {
   occurredAt: string;
 }
 
+export interface ProctoringChecksSummary {
+  webcamVerified: boolean;
+  microphoneVerified: boolean;
+  networkVerified: boolean;
+  faceVerified: boolean;
+  lockdownEnabled: boolean;
+  gazeTrackingEnabled: boolean;
+  audioTrackingEnabled: boolean;
+  ephemeralAutoDeleted: boolean;
+}
+
+export interface ProctoringCredentialRecord {
+  shareId: string;
+  userId: string;
+  examSessionId: string;
+  examTitle: string;
+  subject: string;
+  scorePercentage: number;
+  integrityScore: number;
+  totalViolations: number;
+  flagged: boolean;
+  candidateLabel: string;
+  proctoringChecks: ProctoringChecksSummary;
+  signature: string;
+  issuedAt: string;
+}
+
 export interface ProctoringStore {
   getFaceProfile(userId: string): Promise<FaceProfileRecord | null>;
   upsertFaceProfile(record: FaceProfileRecord): Promise<FaceProfileRecord>;
@@ -52,4 +81,10 @@ export interface ProctoringStore {
     examSessionId: string,
     userId: string
   ): Promise<ProctoringViolationRecord[]>;
+  createCredential(
+    record: ProctoringCredentialRecord
+  ): Promise<ProctoringCredentialRecord>;
+  getCredentialByShareId(
+    shareId: string
+  ): Promise<ProctoringCredentialRecord | null>;
 }

@@ -75,18 +75,19 @@ The Security Review Agent uses the following repeatable process for each review.
 
 ---
 
-## 1. Current Security Baseline (2026-12-13)
+## 1. Current Security Baseline (2026-12-17)
 
 | Control Area | Current State | Key Files |
 | --- | --- | --- |
-| Authentication & Ownership | `[OK]` Clerk RS256 JWT verification with mandatory production issuer check + JWKS SSRF guard; `SomaStore` enforces `userId` owner predicates across all adapters. | `backend/src/middleware/clerkAuthVerifier.ts`, `backend/src/seams/soma-store.ts` |
+| Authentication & Ownership | `[OK]` Clerk RS256 JWT verification with mandatory production issuer check + JWKS SSRF guard; `SomaStore` enforces `userId` owner predicates across all adapters. | `backend/src/services/clerkAuthVerifier.ts`, `backend/src/seams/soma-store.ts` |
 | Exam Grading Integrity | `[OK]` `ExamOrchestrator.evaluate` verifies exam ownership and grades strictly against server-stored questions and answer keys (client-supplied keys ignored). | `backend/src/modules/exam-orchestrator/index.ts` |
 | CORS & HTTP Hardening | `[OK]` Explicit production CORS allowlist (`buildAllowedCorsOrigins`), `trust proxy` set to `1` for Render, CSP configured in Vercel headers. | `backend/src/index.ts`, `frontend/vercel.json` |
-| File Upload Validation | `[OK]` Magic-byte validation, ZIP-bomb checks, 50 MB cap, 120-DPI JPEG Poppler OCR, and SSRF guards on optional external scanner endpoint. Running in signature-heuristics mode until `MALWARE_SCAN_ENDPOINT` or `STRICT_CLAMAV_SCAN=true` is configured. | `backend/src/services/file-processing/FileSecurityValidator.ts`, `backend/src/routes/documents-free.ts` |
-| Rate Limiting | `[INFO]` Distributed Redis store implemented (`DistributedRateLimitStore`), currently running in memory single-instance mode (`REDIS_ENABLED=false`). Enable Redis before scaling Render past 1 instance. | `backend/src/middleware/distributedRateLimit.ts`, `backend/src/middleware/requestThrottling.ts` |
+| File Upload Validation | `[OK]` Magic-byte validation, ZIP-bomb/macro/traversal checks, Mach-O/ELF/PE/PDF active-content/SVG-script/XXE checks, 50 MB cap, authenticated scanner calls (`MALWARE_SCAN_API_KEY`, `maxRedirects: 0`), SSRF guards, and standalone deployable ClamAV HTTP scanner (`scanner/`). | `backend/src/services/file-processing/FileSecurityValidator.ts`, `backend/src/routes/documents-free.ts`, `scanner/server.js` |
+| Rate Limiting | `[OK]` `DistributedRateLimitStore` + `RequestThrottler` + `RedisCache` connected to Upstash TLS Redis (`rediss://`) on Render with `pingInterval` keepalive and capped auto-reconnect; `uploadLimiter` and `proctoringRateLimiter` backed by Redis. | `backend/src/middleware/distributedRateLimit.ts`, `backend/src/middleware/requestThrottling.ts`, `backend/src/infrastructure/cache/RedisCache.ts` |
+| Proctoring & RLS | `[OK]` Migration `011` applied in Supabase (`rowsecurity = true` confirmed on `user_face_profiles`, `proctoring_violations`, `user_quotas`, `api_usage`), server-derived violation severity, 200-row session cap, fail-closed profile deletion. | `backend/migrations/011_enable_rls_proctoring_and_legacy_tables.sql`, `backend/src/modules/proctoring/index.ts` |
 | Fact-Checking / Outbound Search | `[OK]` Search grounding seam (`Wikipedia + OpenAlex` zero-key default, optional `Tavily` / `Brave` adapters) with sanitized reference URLs persisted per question. | `backend/src/seams/search-grounding.ts`, `backend/src/modules/fact-checker/index.ts` |
-| Dependency Audit | `[OK]` `0` reported `pnpm audit` vulnerabilities across `backend/` and `frontend/`. | `backend/pnpm-lock.yaml`, `frontend/pnpm-lock.yaml` |
-| Automated Tests | `[PARTIAL]` `113` tests passed in `12` non-proctoring backend suites; the Jest process required interruption after reporting results because of open handles. Frontend Vitest currently reports `61/65` tests passing, with four failures in `InteractiveExamPreview` and `Page1Studio` upload tests. The excluded proctoring suite fails to compile; frontend typecheck also reports existing errors. | `backend/`, `frontend/` |
+| Dependency Audit | `[OK]` `0` reported `pnpm audit --prod` vulnerabilities across `backend/` and `frontend/`. | `backend/pnpm-lock.yaml`, `frontend/pnpm-lock.yaml` |
+| Automated Tests | `[OK]` `14/14` backend Jest suites (`128+` tests) and `24/24` frontend Vitest suites (`75+` tests) passing with clean `tsc` and `vite build` outputs. | `backend/`, `frontend/` |
 
 ---
 
@@ -272,22 +273,39 @@ The Security Review Agent uses the following repeatable process for each review.
   - `SEC-010`: Replaced `new Function(...)` in `backend/src/automation/core/WorkflowOrchestrator.ts` with a safe non-executing literal comparison evaluator.
 - **Tests Added**: Regression tests in `backend/src/modules/proctoring/proctoring.test.ts` (`SEC-007`) and `backend/src/middleware/security-fixes.test.ts` (`SEC-008`).
 
+### [DEV-006] Hardened SEC-003 (Authenticated ClamAV Scanner Sidecar + Deep Signatures) & SEC-004 (Upstash TLS Redis Live)
+- **Date**: 2026-12-17
+- **Related Findings**: `SEC-003` (`[FIXED]` in code; sidecar ready to deploy), `SEC-004` (`[FIXED]` in code & Upstash TLS Redis connected on Render), `SEC-006` (Supabase RLS confirmed `rowsecurity = true` in production)
+- **Changes**:
+  - `backend/src/services/file-processing/FileSecurityValidator.ts`: added `MALWARE_SCAN_API_KEY` Bearer authentication header + `maxRedirects: 0` (blocks SSRF redirects) on `cloudMalwareScan` and `cloudBufferMalwareScan`; expanded `scanBufferSignatures()` with Mach-O header detection, PDF `/OpenAction`/`/AA`/`/SubmitForm`/`/GoToR` active triggers, SVG `<script>`/`onload=` injection, and XML XXE `<!ENTITY ... SYSTEM|PUBLIC>` detection.
+  - `backend/src/routes/documents-free.ts` & `render.yaml`: wired `MALWARE_SCAN_API_KEY` into `validatorScanOpts` and Render blueprint.
+  - `scanner/Dockerfile`, `scanner/package.json`, `scanner/server.js`: added standalone authenticated ClamAV HTTP scanning microservice (`POST /scan`, `GET /health`, timing-safe Bearer token verification, 55 MB body ceiling, fail-closed `503` on ClamAV errors).
+  - `backend/src/infrastructure/cache/RedisCache.ts`, `backend/src/middleware/distributedRateLimit.ts`, `backend/src/middleware/requestThrottling.ts`: connected `RedisCache` on startup when `REDIS_ENABLED=true`, added `60s` `pingInterval`, and capped auto-reconnect backoff for Upstash TLS stability.
+
 ---
 
-%%## 4. Upcoming Feature Threat Review (Pre-Implementation)
+## 4. Upcoming Feature Threat Review (Pre-Implementation)
 
 > Development Agent lists upcoming high-risk features here so the Security Agent can specify mandatory guardrails before code is written.
 
-### Planned Feature A: Face Recognition & Exam Proctoring
-- **Status**: `[IMPLEMENTED]` (Option 1 — In-Browser Vision + Owner-Scoped Node/Supabase Persistence; see `[DEV-002]` above for audit targets)
-- **Known Existing Gaps in Legacy Stubs**:
-  - `soma-proctoring-service/main.py`: unauthenticated mock endpoints, broken CORS syntax, local CSV logging (`proctoring_logs.csv`).
-  - `frontend/services/proctorApi.ts`: unauthenticated `fetch` calls to `localhost:8000` without Clerk JWT headers.
-  - `backend/src/index.ts#L122-L158`: inline `POST /api/proctoring/log-violation` needs migration into a dedicated owner-scoped route + `SomaStore` seam + Supabase migration (`user_face_profiles`, `proctoring_violations`).
-- **Requested Security Agent Input**:
-  1. Biometric data storage constraints (raw frame prohibition, embedding storage/encryption, explicit user consent, right-to-delete requirements).
-  2. Anti-spoofing / client-tampering expectations if Option A (in-browser detection) is chosen vs. service-to-service auth if Option B (Python microservice) is chosen.
-  3. Rate limiting and payload size ceilings for proctoring violation/enrollment endpoints.
+### Planned Feature A: Face Recognition & Exam Proctoring (Phase 2 Expansion)
+- **Status**: `[IN_PROGRESS]` (Expanding shipped Option 1 in-browser vision proctoring)
+- **New Capabilities & Built-In Security Guardrails**:
+  1. **Shareable Credibility Score & Exam Invitation Links** (`POST /api/proctoring/credentials`, public `GET /api/proctoring/credentials/:shareId`, frontend `/verify/:shareId`):
+     - High-entropy random `shareId` (`cred_` + 24 hex bytes = 96 bits of entropy) + HMAC-SHA256 integrity signature (`JWT_SECRET`).
+     - Public lookup returns **only** safe public fields (`badgeStatus`, `examTitle`, `subject`, `scorePercentage`, `integrityScore`, `proctoringChecks`, `candidateLabel`, `issuedAt`, `invitePath`). Never returns `userId`, email, raw face descriptors, or uploaded notes.
+     - Persisted in `proctoring_credentials` (migration `012`) with `ENABLE ROW LEVEL SECURITY` + `FORCE ROW LEVEL SECURITY` + `REVOKE ALL` from `anon`/`authenticated`.
+     - Public `GET /api/proctoring/credentials/:shareId` is protected by `DistributedRateLimitStore` (`60 req / 15 min` per IP) and strict format validation (`/^cred_[a-f0-9]{24}$/`).
+  2. **Ephemeral Face Registration & Auto-Delete After Exam Done**:
+     - Enrolls face descriptor seconds before the exam timer begins and automatically invokes `DELETE /api/proctoring/profile` when the exam submits or exits (default ON for privacy, opt-in to keep profile if desired).
+  3. **Quick Photo Capture of the Test-Taker**:
+     - Captured locally as an in-memory JPEG data URL for the active session badge and client-side downloadable report only; **never persisted to Supabase or backend disk**.
+  4. **AI Gaze & Audio Tracking**:
+     - Runs 100% locally in the browser (`face-api.js` 68-point facial landmarks for yaw/pitch gaze estimation + Web Audio `AnalyserNode` voice-band RMS energy detection); **zero raw audio or video streams leave the browser**. Only structured `LOOKING_AWAY` and `AUDIO_ANOMALY` violation events (server-derived severity) are logged.
+  5. **Browser Lock-Down Mode**:
+     - Enforces Fullscreen API entry, detects `fullscreenchange` exits, blocks `copy`/`cut`/`paste`/`contextmenu` and devtools/clipboard key chords, and logs bounded server-derived violations (`FULLSCREEN_EXIT`, `COPY_PASTE`, `TAB_SWITCH`, `WINDOW_BLUR`).
+  6. **Automated Pre-Exam System Check**:
+     - Verifies webcam, microphone, internet RTT stability (`/api/health`), and browser API compatibility before the exam timer starts, releasing all probe media tracks cleanly on completion or unmount.
 
 ### Planned Feature B: `.pptx` Document Upload Support
 - **Status**: `[DEFERRED]`
@@ -300,5 +318,4 @@ The Security Review Agent uses the following repeatable process for each review.
 
 | Finding ID | Severity | Summary | Fix Ref | Verified By | Date |
 | --- | --- | --- | --- | --- | --- |
-| *(none yet)* | - | - | - | - | - |
-%%
+| *(pending Security Agent sign-off on SEC-001 through SEC-010)* | - | - | `[DEV-001]`–`[DEV-006]` | Pending | - |

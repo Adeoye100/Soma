@@ -60,6 +60,7 @@ const adminUpload = multer({
 
 const validatorScanOpts = {
   malwareScanEndpoint: config.fileUpload.malwareScanEndpoint || undefined,
+  malwareScanApiKey: process.env.MALWARE_SCAN_API_KEY || undefined,
   useLocalClamAv: process.env.STRICT_CLAMAV_SCAN === 'true',
   requireFullMalwareScan: process.env.REQUIRE_FULL_MALWARE_SCAN === 'true',
 };

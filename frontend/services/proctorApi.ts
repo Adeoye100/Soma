@@ -6,6 +6,8 @@ export type ProctoringViolationType =
   | 'MULTIPLE_FACES'
   | 'FACE_MISMATCH'
   | 'LOOKING_AWAY'
+  | 'AUDIO_ANOMALY'
+  | 'DEVTOOLS_SHORTCUT'
   | 'TAB_SWITCH'
   | 'WINDOW_BLUR'
   | 'FULLSCREEN_EXIT'
@@ -40,6 +42,44 @@ export interface ProctoringViolationItem {
   faceCount: number;
   durationSeconds: number;
   occurredAt: string;
+}
+
+export interface ProctoringChecksSummary {
+  webcamVerified: boolean;
+  microphoneVerified: boolean;
+  networkVerified: boolean;
+  faceVerified: boolean;
+  lockdownEnabled: boolean;
+  gazeTrackingEnabled: boolean;
+  audioTrackingEnabled: boolean;
+  ephemeralAutoDeleted: boolean;
+}
+
+export interface IssueCredentialPayload {
+  examSessionId: string;
+  examTitle: string;
+  subject?: string;
+  scorePercentage: number;
+  candidateLabel?: string;
+  proctoringChecks?: Partial<ProctoringChecksSummary>;
+}
+
+export interface PublicCredentialView {
+  shareId: string;
+  verified: boolean;
+  badgeStatus: 'VERIFIED_PROCTORED' | 'FLAGGED_REVIEW';
+  examTitle: string;
+  subject: string;
+  scorePercentage: number;
+  integrityScore: number;
+  totalViolations: number;
+  flagged: boolean;
+  candidateLabel: string;
+  proctoringChecks: ProctoringChecksSummary;
+  issuedAt: string;
+  verifyPath: string;
+  invitePath: string;
+  signatureDigest: string;
 }
 
 export interface ProctoringSessionSummary {
@@ -160,5 +200,26 @@ export const proctorApi = {
       }
     );
     return parseJsonOrThrow<ProctoringSessionSummary>(res);
+  },
+
+  async issueCredential(payload: IssueCredentialPayload): Promise<PublicCredentialView> {
+    const headers = await buildAuthHeaders();
+    const res = await fetch(apiUrl('/api/proctoring/credentials'), {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    return parseJsonOrThrow<PublicCredentialView>(res);
+  },
+
+  async getPublicCredential(shareId: string): Promise<PublicCredentialView> {
+    const res = await fetch(
+      apiUrl(`/api/credentials/${encodeURIComponent(shareId)}`),
+      {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      }
+    );
+    return parseJsonOrThrow<PublicCredentialView>(res);
   },
 };

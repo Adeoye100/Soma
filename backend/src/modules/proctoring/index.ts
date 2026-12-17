@@ -1,4 +1,8 @@
+import crypto from 'crypto';
+import { config } from '@/config';
 import {
+  ProctoringChecksSummary,
+  ProctoringCredentialRecord,
   ProctoringStore,
   ProctoringViolationRecord,
   ProctoringViolationType,
@@ -9,12 +13,15 @@ export const DESCRIPTOR_DIMENSIONS = 128;
 export const INTEGRITY_FLAG_THRESHOLD = 75;
 export const HIGH_SEVERITY_STRIKE_LIMIT = 3;
 export const MAX_SESSION_VIOLATIONS = 200;
+export const SHARE_ID_PATTERN = /^cred_[a-f0-9]{24}$/;
 
 const ALLOWED_VIOLATION_TYPES = new Set<ProctoringViolationType>([
   'NO_FACE',
   'MULTIPLE_FACES',
   'FACE_MISMATCH',
   'LOOKING_AWAY',
+  'AUDIO_ANOMALY',
+  'DEVTOOLS_SHORTCUT',
   'TAB_SWITCH',
   'WINDOW_BLUR',
   'FULLSCREEN_EXIT',
@@ -28,6 +35,8 @@ const VIOLATION_PENALTY: Record<ProctoringViolationType, number> = {
   MULTIPLE_FACES: 20,
   FACE_MISMATCH: 20,
   LOOKING_AWAY: 6,
+  AUDIO_ANOMALY: 8,
+  DEVTOOLS_SHORTCUT: 10,
   TAB_SWITCH: 8,
   WINDOW_BLUR: 5,
   FULLSCREEN_EXIT: 10,
@@ -119,6 +128,8 @@ export function inferSeverity(
   }
   if (
     violationType === 'NO_FACE' ||
+    violationType === 'AUDIO_ANOMALY' ||
+    violationType === 'DEVTOOLS_SHORTCUT' ||
     violationType === 'TAB_SWITCH' ||
     violationType === 'COPY_PASTE' ||
     violationType === 'FULLSCREEN_EXIT' ||
@@ -155,6 +166,91 @@ export function computeIntegritySummary(
     flagged,
     proctoringDisabledMidSession,
     violations,
+  };
+}
+
+export interface IssueCredentialInput {
+  examSessionId: string;
+  examTitle: string;
+  subject?: string;
+  scorePercentage: number;
+  candidateLabel?: string;
+  proctoringChecks?: Partial<ProctoringChecksSummary>;
+}
+
+export interface PublicCredentialView {
+  shareId: string;
+  verified: boolean;
+  badgeStatus: 'VERIFIED_PROCTORED' | 'FLAGGED_REVIEW';
+  examTitle: string;
+  subject: string;
+  scorePercentage: number;
+  integrityScore: number;
+  totalViolations: number;
+  flagged: boolean;
+  candidateLabel: string;
+  proctoringChecks: ProctoringChecksSummary;
+  issuedAt: string;
+  verifyPath: string;
+  invitePath: string;
+  signatureDigest: string;
+}
+
+function getCredentialSigningKey(): string {
+  return (
+    process.env.PROCTORING_CREDENTIAL_SECRET ||
+    config.jwtSecret ||
+    'somma-dev-proctoring-credential-signing-key'
+  );
+}
+
+export function signCredentialPayload(
+  payload: Omit<ProctoringCredentialRecord, 'signature' | 'userId'>
+): string {
+  const canonical = JSON.stringify({
+    shareId: payload.shareId,
+    examSessionId: payload.examSessionId,
+    examTitle: payload.examTitle,
+    subject: payload.subject,
+    scorePercentage: payload.scorePercentage,
+    integrityScore: payload.integrityScore,
+    totalViolations: payload.totalViolations,
+    flagged: payload.flagged,
+    candidateLabel: payload.candidateLabel,
+    proctoringChecks: payload.proctoringChecks,
+    issuedAt: payload.issuedAt,
+  });
+  return crypto
+    .createHmac('sha256', getCredentialSigningKey())
+    .update(canonical)
+    .digest('hex');
+}
+
+function toPublicCredentialView(
+  record: ProctoringCredentialRecord,
+  verified: boolean
+): PublicCredentialView {
+  const inviteQuery = new URLSearchParams({
+    invite: record.shareId,
+    topic: record.subject || record.examTitle,
+  }).toString();
+
+  return {
+    shareId: record.shareId,
+    verified,
+    badgeStatus: !record.flagged && verified ? 'VERIFIED_PROCTORED' : 'FLAGGED_REVIEW',
+    examTitle: record.examTitle,
+    subject: record.subject,
+    scorePercentage: record.scorePercentage,
+    integrityScore: record.integrityScore,
+    totalViolations: record.totalViolations,
+    flagged: record.flagged,
+    candidateLabel: record.candidateLabel,
+    proctoringChecks: { ...record.proctoringChecks },
+    issuedAt: record.issuedAt,
+    verifyPath: `/verify/${record.shareId}`,
+    invitePath: `/login?${inviteQuery}`,
+    signatureDigest: record.signature.slice(0, 16),
   };
 }
 
@@ -266,5 +362,98 @@ export class ProctoringService {
     }
     const violations = await this.store.listSessionViolations(safeExamId, userId);
     return computeIntegritySummary(safeExamId, violations);
+  }
+
+  async issueCredential(
+    userId: string,
+    input: IssueCredentialInput
+  ): Promise<PublicCredentialView> {
+    const examSessionId = String(input.examSessionId || '').trim().slice(0, 128);
+    if (!examSessionId) {
+      throw new ProctoringValidationError('examSessionId is required.');
+    }
+
+    const examTitle = String(input.examTitle || '').trim().slice(0, 140) || 'Proctored Practice Exam';
+    const subject = String(input.subject || examTitle).trim().slice(0, 80) || 'General';
+    const rawScore = Number(input.scorePercentage);
+    if (!Number.isFinite(rawScore) || rawScore < 0 || rawScore > 100) {
+      throw new ProctoringValidationError('scorePercentage must be between 0 and 100.');
+    }
+    const scorePercentage = Math.round(rawScore);
+
+    const candidateLabel =
+      String(input.candidateLabel || '').trim().slice(0, 60) || 'Verified Candidate';
+
+    // Pull server-authoritative integrity summary so clients cannot forge integrityScore
+    const violations = await this.store.listSessionViolations(examSessionId, userId);
+    const summary = computeIntegritySummary(examSessionId, violations);
+
+    const checksInput = input.proctoringChecks || {};
+    const proctoringChecks: ProctoringChecksSummary = {
+      webcamVerified: Boolean(checksInput.webcamVerified),
+      microphoneVerified: Boolean(checksInput.microphoneVerified),
+      networkVerified: Boolean(checksInput.networkVerified),
+      faceVerified: Boolean(checksInput.faceVerified),
+      lockdownEnabled: Boolean(checksInput.lockdownEnabled),
+      gazeTrackingEnabled: Boolean(checksInput.gazeTrackingEnabled),
+      audioTrackingEnabled: Boolean(checksInput.audioTrackingEnabled),
+      ephemeralAutoDeleted: Boolean(checksInput.ephemeralAutoDeleted),
+    };
+
+    const shareId = `cred_${crypto.randomBytes(12).toString('hex')}`;
+    const issuedAt = new Date().toISOString();
+
+    const unsignedPayload = {
+      shareId,
+      examSessionId,
+      examTitle,
+      subject,
+      scorePercentage,
+      integrityScore: summary.integrityScore,
+      totalViolations: summary.totalViolations,
+      flagged: summary.flagged,
+      candidateLabel,
+      proctoringChecks,
+      issuedAt,
+    };
+
+    const signature = signCredentialPayload(unsignedPayload);
+    const saved = await this.store.createCredential({
+      ...unsignedPayload,
+      userId,
+      signature,
+    });
+
+    return toPublicCredentialView(saved, true);
+  }
+
+  async getPublicCredential(shareId: string): Promise<PublicCredentialView | null> {
+    const cleanId = String(shareId || '').trim();
+    if (!SHARE_ID_PATTERN.test(cleanId)) {
+      throw new ProctoringValidationError('Invalid credential share ID format.');
+    }
+
+    const record = await this.store.getCredentialByShareId(cleanId);
+    if (!record) return null;
+
+    const expectedSig = signCredentialPayload({
+      shareId: record.shareId,
+      examSessionId: record.examSessionId,
+      examTitle: record.examTitle,
+      subject: record.subject,
+      scorePercentage: record.scorePercentage,
+      integrityScore: record.integrityScore,
+      totalViolations: record.totalViolations,
+      flagged: record.flagged,
+      candidateLabel: record.candidateLabel,
+      proctoringChecks: record.proctoringChecks,
+      issuedAt: record.issuedAt,
+    });
+
+    const sigBuf = Buffer.from(record.signature || '');
+    const expBuf = Buffer.from(expectedSig);
+    const verified = sigBuf.length === expBuf.length && crypto.timingSafeEqual(sigBuf, expBuf);
+
+    return toPublicCredentialView(record, verified);
   }
 }

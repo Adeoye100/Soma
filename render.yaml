@@ -19,6 +19,8 @@ services:
         value: "false"
       - key: MALWARE_SCAN_ENDPOINT
         sync: false
+      - key: MALWARE_SCAN_API_KEY
+        sync: false
       - key: REQUIRE_FULL_MALWARE_SCAN
         value: "false" # Set to "true" once MALWARE_SCAN_ENDPOINT or ClamAV is attached
       - key: MAX_OCR_PDF_PAGES

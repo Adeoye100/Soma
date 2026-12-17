@@ -32,7 +32,7 @@ import resultRouter      from '@/routes/result';
 import leaderboardRouter from '@/routes/leaderboard';
 import userRouter        from '@/routes/user';
 import documentsRouter   from '@/routes/documents-free';
-import proctoringRouter  from '@/routes/proctoring';
+import proctoringRouter, { publicCredentialsRouter } from '@/routes/proctoring';
 import healthRouter      from '@/routes/health';
 
 // ── App ───────────────────────────────────────────────────────────────────────
@@ -130,6 +130,7 @@ app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/user',        authMiddleware, userRouter);
 app.use('/api/documents',   documentsRouter);   // authMiddleware applied per-route inside
 app.use('/api/proctoring',  authMiddleware, proctoringRouter);
+app.use('/api/credentials', publicCredentialsRouter);
 
 // ── 404 ───────────────────────────────────────────────────────────────────────
 

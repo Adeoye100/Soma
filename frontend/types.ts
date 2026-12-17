@@ -1,5 +1,8 @@
 
-import type { ProctoringSessionSummary } from './services/proctorApi';
+import type {
+  ProctoringChecksSummary,
+  ProctoringSessionSummary,
+} from './services/proctorApi';
 
 export enum ExamType {
   OBJECTIVE = 'Objective',
@@ -30,6 +33,12 @@ export interface ExamConfig {
   numQuestions: number;
   proctoringEnabled?: boolean;
   enrolledDescriptor?: number[] | null;
+  lockdownEnabled?: boolean;
+  audioTrackingEnabled?: boolean;
+  gazeTrackingEnabled?: boolean;
+  ephemeralFaceAutoDelete?: boolean;
+  candidateSnapshotDataUrl?: string | null;
+  proctoringChecks?: Partial<ProctoringChecksSummary>;
 }
 
 export interface Material {
@@ -83,6 +92,8 @@ export interface ExamResult {
   totalQuestions: number;
   date?: string;
   proctoringSummary?: ProctoringSessionSummary;
+  candidateSnapshotDataUrl?: string | null;
+  proctoringChecks?: ProctoringChecksSummary;
 }
 
 export interface WeeklyPerformance {

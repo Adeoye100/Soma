@@ -162,9 +162,76 @@ export function createProctoringRouter(service: ProctoringService): Router {
     })
   );
 
+  router.post(
+    '/credentials',
+    asyncHandler(async (req: Request, res: Response) => {
+      const userId = getUserId(req, res);
+      if (!userId) return;
+      try {
+        const credential = await service.issueCredential(userId, {
+          examSessionId: req.body?.examSessionId,
+          examTitle: req.body?.examTitle,
+          subject: req.body?.subject,
+          scorePercentage: req.body?.scorePercentage,
+          candidateLabel: req.body?.candidateLabel,
+          proctoringChecks: req.body?.proctoringChecks,
+        });
+        res.status(201).json(credential);
+      } catch (err) {
+        if (err instanceof ProctoringValidationError) {
+          res.status(400).json({ error: err.message });
+          return;
+        }
+        throw err;
+      }
+    })
+  );
+
+  return router;
+}
+
+const publicCredentialRateLimitStore = new DistributedRateLimitStore({
+  prefix: 'public-cred-rl:',
+});
+const publicCredentialRateLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 60,
+  standardHeaders: true,
+  legacyHeaders: false,
+  store: publicCredentialRateLimitStore,
+  message: {
+    error: 'Too many verification requests. Please try again shortly.',
+  },
+});
+
+export function createPublicCredentialsRouter(service: ProctoringService): Router {
+  const router = Router();
+  router.use(publicCredentialRateLimiter);
+
+  router.get(
+    '/:shareId',
+    asyncHandler(async (req: Request, res: Response) => {
+      try {
+        const credential = await service.getPublicCredential(req.params.shareId);
+        if (!credential) {
+          res.status(404).json({ error: 'Verification badge not found.' });
+          return;
+        }
+        res.json(credential);
+      } catch (err) {
+        if (err instanceof ProctoringValidationError) {
+          res.status(400).json({ error: err.message });
+          return;
+        }
+        throw err;
+      }
+    })
+  );
+
   return router;
 }
 
 const defaultProctoringService = new ProctoringService(new SupabaseProctoringStore());
 export const proctoringRouter = createProctoringRouter(defaultProctoringService);
+export const publicCredentialsRouter = createPublicCredentialsRouter(defaultProctoringService);
 export default proctoringRouter;

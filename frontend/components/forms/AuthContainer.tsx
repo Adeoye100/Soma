@@ -27,7 +27,10 @@ const CLERK_APPEARANCE = {
 const AuthContainer: React.FC = () => {
   const location = useLocation();
   const [showTerms, setShowTerms] = useState(false);
-  const isSignup = Boolean(location.state?.showSignup || location.pathname.includes('/signup'));
+  const searchParams = new URLSearchParams(location.search);
+  const inviteTopic = searchParams.get('topic')?.trim() || '';
+  const hasInvite = Boolean(searchParams.get('invite'));
+  const isSignup = Boolean(location.state?.showSignup || location.pathname.includes('/signup') || hasInvite);
 
   return (
     <div className="relative isolate min-h-screen flex items-center justify-center bg-[#1e1e1c] px-4 sm:px-6 py-8">
@@ -48,6 +51,19 @@ const AuthContainer: React.FC = () => {
           <p className="text-[#d8cbbc]/85 text-base sm:text-lg mb-6 text-pretty max-w-md">
             Your focused AI study partner. Generate practice exams from your course notes and master every topic.
           </p>
+          {hasInvite && (
+            <div
+              data-testid="exam-invite-banner"
+              className="mb-6 border border-[#3d3a34] bg-[#252522] p-3.5 text-xs text-[#d8cbbc]"
+            >
+              <p className="font-mono uppercase tracking-wider text-[10px] text-[#a89d8e]">
+                Proctored Exam Invitation
+              </p>
+              <p className="mt-1 leading-relaxed">
+                You were invited to take a practice exam{inviteTopic ? ` on ${inviteTopic}` : ''}. Sign up to start your attempt.
+              </p>
+            </div>
+          )}
           <div className="hidden lg:block">
             <InspirationCard />
           </div>

@@ -5,8 +5,8 @@
       "destination": "/api/clerk-proxy"
     },
     {
-      "source": "/__clerk/:path*",
-      "destination": "/api/clerk-proxy?__clerk_path=:path*"
+      "source": "/__clerk/(.*)",
+      "destination": "/api/clerk-proxy?__clerk_path=$1"
     },
     {
       "source": "/((?!__clerk(?:/|$)|api/|_vercel/|assets/|fonts/|img/|avatars/|models/|ascii-magic-11\\.gif|ascii-magic-11-fallback\\.webp|ascii-bg\\.(?:mp4|webm)|login-bg-.*|Somma-logo.*|theme-init\\.js|favicon\\.ico).*)",

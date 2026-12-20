@@ -1,7 +1,3 @@
-export const config = {
-  runtime: 'edge',
-};
-
 const DEFAULT_CLERK_FAPI_ORIGIN = 'https://frontend-api.clerk.services';
 
 const STRIPPED_REQUEST_HEADERS = new Set([
@@ -11,6 +7,7 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   'transfer-encoding',
   'keep-alive',
   'upgrade',
+  'accept-encoding',
 ]);
 
 const STRIPPED_RESPONSE_HEADERS = new Set([
@@ -62,9 +59,18 @@ export function buildProxyHeaders(
   env: ClerkProxyEnv
 ): Headers {
   const incomingUrl = new URL(req.url);
+  const publicHost = (
+    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    incomingUrl.host
+  );
+  const publicProto = (
+    req.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ||
+    incomingUrl.protocol.replace(/:$/, '') ||
+    'https'
+  );
   const proxyUrl = (
     env.CLERK_PROXY_URL?.trim().replace(/\/+$/, '') ||
-    `${incomingUrl.protocol}//${incomingUrl.host}/__clerk`
+    `${publicProto}://${publicHost}/__clerk`
   );
 
   const outgoing = new Headers();
@@ -76,15 +82,16 @@ export function buildProxyHeaders(
 
   outgoing.set('Clerk-Proxy-Url', proxyUrl);
   outgoing.set('Clerk-Secret-Key', (env.CLERK_SECRET_KEY || '').trim());
+  outgoing.set('X-Forwarded-Host', publicHost);
 
-  const forwardedFor =
+  const forwardedFor = (
+    req.headers.get('x-vercel-forwarded-for') ||
     req.headers.get('x-forwarded-for') ||
     req.headers.get('x-real-ip') ||
     req.headers.get('cf-connecting-ip') ||
-    '';
-  if (forwardedFor) {
-    outgoing.set('X-Forwarded-For', forwardedFor);
-  }
+    '127.0.0.1'
+  );
+  outgoing.set('X-Forwarded-For', forwardedFor);
 
   return outgoing;
 }
@@ -103,7 +110,10 @@ export async function proxyClerkRequest(
       }),
       {
         status: 500,
-        headers: { 'content-type': 'application/json; charset=utf-8' },
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'x-somma-clerk-proxy': 'missing-secret',
+        },
       }
     );
   }
@@ -112,12 +122,12 @@ export async function proxyClerkRequest(
   const outgoingHeaders = buildProxyHeaders(req, env);
 
   const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
-  const body = hasBody ? await req.arrayBuffer() : undefined;
+  const rawBody = hasBody ? await req.arrayBuffer() : undefined;
 
   const upstream = await fetchImpl(targetUrl, {
     method: req.method,
     headers: outgoingHeaders,
-    body: body && body.byteLength > 0 ? body : undefined,
+    body: rawBody && rawBody.byteLength > 0 ? new Uint8Array(rawBody) : undefined,
     redirect: 'manual',
   });
 
@@ -127,6 +137,7 @@ export async function proxyClerkRequest(
       responseHeaders.append(key, value);
     }
   });
+  responseHeaders.set('x-somma-clerk-proxy', '1');
 
   // Preserve every Set-Cookie header individually (Clerk issues multiple auth cookies).
   const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
@@ -141,14 +152,16 @@ export async function proxyClerkRequest(
     }
   }
 
-  return new Response(upstream.body, {
+  const responseBody = req.method === 'HEAD' ? null : await upstream.arrayBuffer();
+
+  return new Response(responseBody, {
     status: upstream.status,
     statusText: upstream.statusText,
     headers: responseHeaders,
   });
 }
 
-export default async function handler(req: Request): Promise<Response> {
+async function handle(req: Request): Promise<Response> {
   try {
     return await proxyClerkRequest(req);
   } catch (err) {
@@ -160,8 +173,40 @@ export default async function handler(req: Request): Promise<Response> {
       }),
       {
         status: 502,
-        headers: { 'content-type': 'application/json; charset=utf-8' },
+        headers: {
+          'content-type': 'application/json; charset=utf-8',
+          'x-somma-clerk-proxy': 'error',
+        },
       }
     );
   }
+}
+
+// Vercel Node.js Web Standard Function exports (supported natively for Vite projects)
+export async function GET(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function POST(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function PUT(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function PATCH(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function DELETE(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function HEAD(req: Request): Promise<Response> {
+  return handle(req);
+}
+
+export async function OPTIONS(req: Request): Promise<Response> {
+  return handle(req);
 }

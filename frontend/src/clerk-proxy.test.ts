@@ -83,6 +83,7 @@ describe('Vercel Clerk Frontend API Proxy (/api/clerk-proxy)', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://soma-study-partner.vercel.app/');
     expect(res.headers.get('content-encoding')).toBeNull();
+    expect(res.headers.get('x-somma-clerk-proxy')).toBe('1');
     const cookies = (res.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie?.() ?? [];
     expect(cookies).toHaveLength(2);
     expect(cookies[0]).toContain('__client=aaa');

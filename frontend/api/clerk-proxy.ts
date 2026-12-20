@@ -1,0 +1,167 @@
+export const config = {
+  runtime: 'edge',
+};
+
+const DEFAULT_CLERK_FAPI_ORIGIN = 'https://frontend-api.clerk.services';
+
+const STRIPPED_REQUEST_HEADERS = new Set([
+  'host',
+  'connection',
+  'content-length',
+  'transfer-encoding',
+  'keep-alive',
+  'upgrade',
+]);
+
+const STRIPPED_RESPONSE_HEADERS = new Set([
+  'connection',
+  'content-encoding',
+  'content-length',
+  'transfer-encoding',
+  'keep-alive',
+  'set-cookie',
+]);
+
+export interface ClerkProxyEnv {
+  CLERK_SECRET_KEY?: string;
+  CLERK_PROXY_URL?: string;
+  CLERK_FRONTEND_API_URL?: string;
+}
+
+/**
+ * Reconstruct the upstream Clerk Frontend API URL and path cleanly whether the request
+ * arrives directly at `/__clerk/...` or via Vercel's rewrite `/api/clerk-proxy?__clerk_path=...`.
+ */
+export function buildUpstreamUrl(requestUrl: string, fapiOrigin = DEFAULT_CLERK_FAPI_ORIGIN): string {
+  const incoming = new URL(requestUrl);
+  const cleanOrigin = fapiOrigin.trim().replace(/\/+$/, '') || DEFAULT_CLERK_FAPI_ORIGIN;
+
+  let upstreamPath: string;
+  const forwardParams = new URLSearchParams(incoming.searchParams);
+
+  if (incoming.pathname === '/__clerk' || incoming.pathname.startsWith('/__clerk/')) {
+    upstreamPath = incoming.pathname.slice('/__clerk'.length) || '/';
+  } else {
+    const rewrittenPath = forwardParams.get('__clerk_path') ?? '';
+    forwardParams.delete('__clerk_path');
+    upstreamPath = rewrittenPath
+      ? `/${rewrittenPath.replace(/^\/+/, '')}`
+      : '/';
+  }
+
+  const query = forwardParams.toString();
+  return `${cleanOrigin}${upstreamPath}${query ? `?${query}` : ''}`;
+}
+
+/**
+ * Build outgoing headers for Clerk's Frontend API Proxy specification:
+ * requires Clerk-Proxy-Url, Clerk-Secret-Key, and X-Forwarded-For.
+ */
+export function buildProxyHeaders(
+  req: Request,
+  env: ClerkProxyEnv
+): Headers {
+  const incomingUrl = new URL(req.url);
+  const proxyUrl = (
+    env.CLERK_PROXY_URL?.trim().replace(/\/+$/, '') ||
+    `${incomingUrl.protocol}//${incomingUrl.host}/__clerk`
+  );
+
+  const outgoing = new Headers();
+  req.headers.forEach((value, key) => {
+    if (!STRIPPED_REQUEST_HEADERS.has(key.toLowerCase())) {
+      outgoing.set(key, value);
+    }
+  });
+
+  outgoing.set('Clerk-Proxy-Url', proxyUrl);
+  outgoing.set('Clerk-Secret-Key', (env.CLERK_SECRET_KEY || '').trim());
+
+  const forwardedFor =
+    req.headers.get('x-forwarded-for') ||
+    req.headers.get('x-real-ip') ||
+    req.headers.get('cf-connecting-ip') ||
+    '';
+  if (forwardedFor) {
+    outgoing.set('X-Forwarded-For', forwardedFor);
+  }
+
+  return outgoing;
+}
+
+export async function proxyClerkRequest(
+  req: Request,
+  env: ClerkProxyEnv = (typeof process !== 'undefined' ? (process.env as ClerkProxyEnv) : {}),
+  fetchImpl: typeof fetch = fetch
+): Promise<Response> {
+  const secretKey = env.CLERK_SECRET_KEY?.trim();
+  if (!secretKey) {
+    return new Response(
+      JSON.stringify({
+        error: 'Clerk proxy misconfigured',
+        message: 'CLERK_SECRET_KEY environment variable is missing on Vercel.',
+      }),
+      {
+        status: 500,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      }
+    );
+  }
+
+  const targetUrl = buildUpstreamUrl(req.url, env.CLERK_FRONTEND_API_URL || DEFAULT_CLERK_FAPI_ORIGIN);
+  const outgoingHeaders = buildProxyHeaders(req, env);
+
+  const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+  const body = hasBody ? await req.arrayBuffer() : undefined;
+
+  const upstream = await fetchImpl(targetUrl, {
+    method: req.method,
+    headers: outgoingHeaders,
+    body: body && body.byteLength > 0 ? body : undefined,
+    redirect: 'manual',
+  });
+
+  const responseHeaders = new Headers();
+  upstream.headers.forEach((value, key) => {
+    if (!STRIPPED_RESPONSE_HEADERS.has(key.toLowerCase())) {
+      responseHeaders.append(key, value);
+    }
+  });
+
+  // Preserve every Set-Cookie header individually (Clerk issues multiple auth cookies).
+  const getSetCookie = (upstream.headers as Headers & { getSetCookie?: () => string[] }).getSetCookie;
+  if (typeof getSetCookie === 'function') {
+    for (const cookie of getSetCookie.call(upstream.headers)) {
+      responseHeaders.append('set-cookie', cookie);
+    }
+  } else {
+    const fallbackCookie = upstream.headers.get('set-cookie');
+    if (fallbackCookie) {
+      responseHeaders.append('set-cookie', fallbackCookie);
+    }
+  }
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    statusText: upstream.statusText,
+    headers: responseHeaders,
+  });
+}
+
+export default async function handler(req: Request): Promise<Response> {
+  try {
+    return await proxyClerkRequest(req);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unknown proxy error';
+    return new Response(
+      JSON.stringify({
+        error: 'Clerk proxy error',
+        message,
+      }),
+      {
+        status: 502,
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+      }
+    );
+  }
+}

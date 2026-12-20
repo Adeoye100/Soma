@@ -163,6 +163,7 @@ export function assertSafeClerkJwksUrl(rawUrl: string): string {
 export interface ClerkTrustPolicy {
   configured: boolean;
   expectedIssuer?: string;
+  allowedIssuers: string[];
   expectedAudience?: string;
   requireAudience: boolean;
 }
@@ -170,15 +171,41 @@ export interface ClerkTrustPolicy {
 export function resolveClerkTrustPolicy(): ClerkTrustPolicy {
   const configured = isClerkConfigured();
   const explicitIssuer = process.env.CLERK_ISSUER?.trim().replace(/\/+$/, '');
+  const explicitProxyUrl = process.env.CLERK_PROXY_URL?.trim().replace(/\/+$/, '');
   const publishableKey = process.env.PUBLIC_CLERK_PUBLISHABLE_KEY || process.env.CLERK_PUBLISHABLE_KEY;
   const derivedHost = deriveClerkFrontendApiHost(publishableKey);
-  const expectedIssuer = explicitIssuer || (derivedHost ? `https://${derivedHost}` : undefined);
+
+  const allowedIssuers: string[] = [];
+  if (explicitIssuer) {
+    for (const entry of explicitIssuer.split(',').map((s) => s.trim().replace(/\/+$/, '')).filter(Boolean)) {
+      if (!allowedIssuers.includes(entry)) allowedIssuers.push(entry);
+    }
+  } else {
+    if (explicitProxyUrl && !allowedIssuers.includes(explicitProxyUrl)) {
+      allowedIssuers.push(explicitProxyUrl);
+    }
+    if (derivedHost) {
+      const fapiIssuer = `https://${derivedHost}`;
+      if (!allowedIssuers.includes(fapiIssuer)) allowedIssuers.push(fapiIssuer);
+
+      // When a live Clerk key targets a *.vercel.app host via Frontend API Proxy,
+      // Clerk stamps https://<app>.vercel.app/__clerk as the JWT `iss` claim.
+      const vercelSubdomainMatch = derivedHost.match(/^clerk\.(.+\.vercel\.app)$/i);
+      if (vercelSubdomainMatch) {
+        const proxyIssuer = `https://${vercelSubdomainMatch[1]}/__clerk`;
+        if (!allowedIssuers.includes(proxyIssuer)) allowedIssuers.push(proxyIssuer);
+      }
+    }
+  }
+
+  const expectedIssuer = allowedIssuers[0];
   const expectedAudience = process.env.CLERK_AUDIENCE?.trim() || undefined;
   const requireAudience = process.env.CLERK_REQUIRE_AUDIENCE === 'true';
 
   return {
     configured,
     expectedIssuer,
+    allowedIssuers,
     expectedAudience,
     requireAudience,
   };
@@ -189,10 +216,14 @@ async function fetchJwksKeys(forceRefresh = false): Promise<JwkKey[]> {
   const frontendHost = deriveClerkFrontendApiHost(publishableKey);
 
   const explicitJwksUrl = process.env.CLERK_JWKS_URL?.trim();
-  const secretKey = process.env.CLERK_SECRET_KEY;
+  const secretKey = process.env.CLERK_SECRET_KEY?.trim();
 
+  // Prefer Clerk's global Backend JWKS endpoint when CLERK_SECRET_KEY is configured:
+  // it always resolves reliably even when the frontend uses a /__clerk proxy on *.vercel.app
+  // where `clerk.<app>.vercel.app` has no DNS CNAME record.
   const jwksUrl = assertSafeClerkJwksUrl(
     explicitJwksUrl
+      || (secretKey ? 'https://api.clerk.com/v1/jwks' : undefined)
       || (frontendHost ? `https://${frontendHost}/.well-known/jwks.json` : 'https://api.clerk.com/v1/jwks')
   );
 
@@ -288,14 +319,15 @@ export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser
 
   const isProd = process.env.NODE_ENV === 'production';
   const trustPolicy = resolveClerkTrustPolicy();
-  const expectedIssuer =
+  const explicitTestIssuer = process.env.CLERK_ISSUER?.trim().replace(/\/+$/, '') || undefined;
+  const allowedIssuers =
     process.env.NODE_ENV === 'test'
-      ? process.env.CLERK_ISSUER?.trim().replace(/\/+$/, '') || undefined
-      : trustPolicy.expectedIssuer;
+      ? (explicitTestIssuer ? [explicitTestIssuer] : [])
+      : trustPolicy.allowedIssuers;
   const expectedAudience = trustPolicy.expectedAudience;
 
   // M-01: Fail closed in production if Clerk issuer cannot be enforced.
-  if (isProd && !expectedIssuer) {
+  if (isProd && allowedIssuers.length === 0) {
     logger.error('[ClerkAuthVerifier] Production token rejected: CLERK_ISSUER or PUBLIC_CLERK_PUBLISHABLE_KEY is required');
     throw new AuthenticationError('Authentication trust policy is incomplete');
   }
@@ -304,10 +336,17 @@ export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser
     throw new AuthenticationError('Authentication audience policy is incomplete');
   }
 
+  const issuerOption: string | [string, ...string[]] | undefined =
+    allowedIssuers.length === 0
+      ? undefined
+      : allowedIssuers.length === 1
+        ? allowedIssuers[0]
+        : [allowedIssuers[0], ...allowedIssuers.slice(1)];
+
   const verifyOptions: jwt.VerifyOptions = {
     algorithms: ['RS256'],
     clockTolerance: 10,
-    ...(expectedIssuer ? { issuer: expectedIssuer } : {}),
+    ...(issuerOption ? { issuer: issuerOption } : {}),
     ...(expectedAudience ? { audience: expectedAudience } : {}),
   };
 

@@ -7,7 +7,7 @@ describe('Vercel Clerk Frontend API Proxy (/api/clerk-proxy)', () => {
       'https://soma-study-partner.vercel.app/__clerk/npm/@clerk/clerk-js@6/dist/clerk.browser.js?v=1'
     );
     expect(url).toBe(
-      'https://frontend-api.clerk.services/npm/@clerk/clerk-js@6/dist/clerk.browser.js?v=1'
+      'https://frontend-api.clerk.dev/npm/@clerk/clerk-js@6/dist/clerk.browser.js?v=1'
     );
   });
 
@@ -16,7 +16,7 @@ describe('Vercel Clerk Frontend API Proxy (/api/clerk-proxy)', () => {
       'https://soma-study-partner.vercel.app/api/clerk-proxy?__clerk_path=v1/oauth_callback&code=abc123&state=xyz'
     );
     expect(url).toBe(
-      'https://frontend-api.clerk.services/v1/oauth_callback?code=abc123&state=xyz'
+      'https://frontend-api.clerk.dev/v1/oauth_callback?code=abc123&state=xyz'
     );
   });
 
@@ -78,7 +78,7 @@ describe('Vercel Clerk Frontend API Proxy (/api/clerk-proxy)', () => {
 
     expect(mockFetch).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = mockFetch.mock.calls[0];
-    expect(calledUrl).toBe('https://frontend-api.clerk.services/v1/client/sign_ins');
+    expect(calledUrl).toBe('https://frontend-api.clerk.dev/v1/client/sign_ins');
     expect(calledInit.redirect).toBe('manual');
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://soma-study-partner.vercel.app/');

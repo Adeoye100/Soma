@@ -1,4 +1,4 @@
-const DEFAULT_CLERK_FAPI_ORIGIN = 'https://frontend-api.clerk.services';
+const DEFAULT_CLERK_FAPI_ORIGIN = 'https://frontend-api.clerk.dev';
 
 const STRIPPED_REQUEST_HEADERS = new Set([
   'host',
@@ -8,7 +8,23 @@ const STRIPPED_REQUEST_HEADERS = new Set([
   'keep-alive',
   'upgrade',
   'accept-encoding',
+  'forwarded',
+  'x-forwarded-host',
+  'x-forwarded-proto',
+  'x-forwarded-port',
+  'x-matched-path',
+  'cdn-loop',
 ]);
+
+function shouldStripRequestHeader(name: string): boolean {
+  const lower = name.toLowerCase();
+  return (
+    STRIPPED_REQUEST_HEADERS.has(lower) ||
+    lower.startsWith('x-vercel-') ||
+    lower.startsWith('x-invoke-') ||
+    lower.startsWith('cf-')
+  );
+}
 
 const STRIPPED_RESPONSE_HEADERS = new Set([
   'connection',
@@ -75,14 +91,13 @@ export function buildProxyHeaders(
 
   const outgoing = new Headers();
   req.headers.forEach((value, key) => {
-    if (!STRIPPED_REQUEST_HEADERS.has(key.toLowerCase())) {
+    if (!shouldStripRequestHeader(key)) {
       outgoing.set(key, value);
     }
   });
 
   outgoing.set('Clerk-Proxy-Url', proxyUrl);
   outgoing.set('Clerk-Secret-Key', (env.CLERK_SECRET_KEY || '').trim());
-  outgoing.set('X-Forwarded-Host', publicHost);
 
   const forwardedFor = (
     req.headers.get('x-vercel-forwarded-for') ||

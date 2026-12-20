@@ -7,6 +7,7 @@ import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { MotionConfig } from 'framer-motion';
 import { ClerkProvider } from '@clerk/react';
+import { Analytics } from '@vercel/analytics/react';
 import App from '../App';
 import '../index.css';
 import { ThemeProvider } from '../context/ThemeContext';
@@ -24,6 +25,7 @@ root.render(
           <AuthProvider>
             <App />
           </AuthProvider>
+          <Analytics />
         </MotionConfig>
       </ThemeProvider>
     </ClerkProvider>

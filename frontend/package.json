@@ -33,6 +33,7 @@
     "@react-three/fiber": "^9.5.0",
     "@shadergradient/react": "^2.4.20",
     "@supabase/supabase-js": "^2.99.1",
+    "@vercel/analytics": "^2.0.1",
     "@vladmandic/face-api": "^1.7.15",
     "animejs": "^4.5.0",
     "class-variance-authority": "^0.7.1",

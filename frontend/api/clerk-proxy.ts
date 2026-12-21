@@ -49,14 +49,16 @@ export function buildUpstreamUrl(requestUrl: string, fapiOrigin = DEFAULT_CLERK_
   const incoming = new URL(requestUrl);
   const cleanOrigin = fapiOrigin.trim().replace(/\/+$/, '') || DEFAULT_CLERK_FAPI_ORIGIN;
 
-  let upstreamPath: string;
   const forwardParams = new URLSearchParams(incoming.searchParams);
+  const rewrittenPath = forwardParams.get('__clerk_path') ?? '';
+  // Always strip the internal Vercel rewrite param, even when Vercel preserves the
+  // original `/__clerk/...` pathname alongside the rewritten query string.
+  forwardParams.delete('__clerk_path');
 
+  let upstreamPath: string;
   if (incoming.pathname === '/__clerk' || incoming.pathname.startsWith('/__clerk/')) {
     upstreamPath = incoming.pathname.slice('/__clerk'.length) || '/';
   } else {
-    const rewrittenPath = forwardParams.get('__clerk_path') ?? '';
-    forwardParams.delete('__clerk_path');
     upstreamPath = rewrittenPath
       ? `/${rewrittenPath.replace(/^\/+/, '')}`
       : '/';

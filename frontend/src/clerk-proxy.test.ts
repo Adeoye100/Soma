@@ -20,6 +20,16 @@ describe('Vercel Clerk Frontend API Proxy (/api/clerk-proxy)', () => {
     );
   });
 
+  it('strips __clerk_path even when Vercel preserves both /__clerk pathname and rewrite query param', () => {
+    const url = buildUpstreamUrl(
+      'https://soma-study-partner.vercel.app/__clerk/v1/client/sign_ins?__clerk_api_version=2026-11-18&_clerk_js_version=6.50.6&__clerk_path=v1%2Fclient%2Fsign_ins'
+    );
+    expect(url).toBe(
+      'https://frontend-api.clerk.dev/v1/client/sign_ins?__clerk_api_version=2026-11-18&_clerk_js_version=6.50.6'
+    );
+    expect(url).not.toContain('__clerk_path');
+  });
+
   it('injects required Clerk-Proxy-Url, Clerk-Secret-Key, and X-Forwarded-For headers while stripping host', () => {
     const req = new Request('https://soma-study-partner.vercel.app/__clerk/v1/environment', {
       method: 'GET',

@@ -134,8 +134,14 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
     };
     const { questions, evaluations, config } = result;
 
+    const getEvalMaxScore = (ev: { maxScore?: number }): number =>
+        typeof ev.maxScore === 'number' && ev.maxScore > 0 ? ev.maxScore : 10;
+
     const totalScore = useMemo(() => evaluations.reduce((sum, e) => sum + e.score, 0), [evaluations]);
-    const maxScore = evaluations.length * 10;
+    const maxScore = useMemo(
+        () => evaluations.reduce((sum, e) => sum + getEvalMaxScore(e), 0),
+        [evaluations]
+    );
     const accuracy = maxScore > 0 ? (totalScore / maxScore) * 100 : 0;
 
     const topicPerformance = useMemo(() => {
@@ -145,12 +151,12 @@ const ResultsScreen: React.FC<ResultsScreenProps> = ({
                 topics[ev.topic] = { score: 0, total: 0 };
             }
             topics[ev.topic].score += ev.score;
-            topics[ev.topic].total += 10;
+            topics[ev.topic].total += getEvalMaxScore(ev);
         });
 
         return Object.entries(topics).map(([name, data]) => ({
             name,
-            performance: (data.score / data.total) * 100,
+            performance: data.total > 0 ? (data.score / data.total) * 100 : 0,
         }));
     }, [evaluations]);
 

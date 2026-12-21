@@ -257,6 +257,7 @@ export const evaluateExam = async (
   // Map backend results to frontend Evaluation type
   return data.results.map((r: any) => ({
     score: r.score,
+    ...(typeof r.maxScore === 'number' && r.maxScore > 0 ? { maxScore: r.maxScore } : {}),
     feedback: r.feedback,
     isCorrect: r.isCorrect,
     topic: r.topic || 'General',

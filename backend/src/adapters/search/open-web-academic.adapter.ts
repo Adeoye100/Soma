@@ -46,11 +46,12 @@ export class OpenWebAcademicSearchAdapter implements SearchGroundingAdapter {
 
   private async searchWikipedia(query: string, limit: number): Promise<GroundedReference[]> {
     try {
+      const fetchLimit = Math.min(Math.max(limit * 3, 5), 8);
       const url = new URL('https://en.wikipedia.org/w/api.php');
       url.searchParams.set('action', 'query');
       url.searchParams.set('list', 'search');
       url.searchParams.set('srsearch', query);
-      url.searchParams.set('srlimit', String(Math.max(1, limit)));
+      url.searchParams.set('srlimit', String(fetchLimit));
       url.searchParams.set('format', 'json');
       url.searchParams.set('utf8', '1');
 
@@ -68,8 +69,9 @@ export class OpenWebAcademicSearchAdapter implements SearchGroundingAdapter {
       };
 
       const hits = data.query?.search ?? [];
-      return hits
+      const candidates = hits
         .filter((hit) => typeof hit.title === 'string' && hit.title.trim().length > 0)
+        .filter((hit) => !/\(disambiguation\)\s*$/i.test(hit.title!.trim()))
         .map((hit) => {
           const title = hit.title!.trim();
           const slug = encodeURIComponent(title.replace(/\s+/g, '_'));
@@ -80,6 +82,7 @@ export class OpenWebAcademicSearchAdapter implements SearchGroundingAdapter {
             snippet: hit.snippet ? stripHtmlTags(hit.snippet) : undefined,
           };
         });
+      return sanitizeReferences(candidates, Math.max(1, limit));
     } catch (err: any) {
       logger.debug('[OpenWebAcademicSearchAdapter] Wikipedia search skipped', { error: err?.message });
       return [];

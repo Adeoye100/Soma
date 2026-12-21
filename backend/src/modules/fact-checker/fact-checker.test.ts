@@ -84,6 +84,68 @@ describe('FactCheckModule, Answer References & Study Reminder Routes', () => {
     expect(sanitizeReferences([{ title: 'Metadata', url: 'http://169.254.169.254/latest', source: 'AWS' }])).toEqual([]);
   });
 
+  it('hard-blocks explicit/unsafe Wikipedia results and discards off-topic links on binary tree questions', async () => {
+    const pollutedAdapter = new StubSearchAdapter('wikipedia-openalex', true, async () => [
+      {
+        title: 'Child pornography',
+        url: 'https://en.wikipedia.org/wiki/Child_pornography',
+        source: 'Wikipedia',
+        snippet: 'Unsafe unrelated article.',
+      },
+      {
+        title: 'Materials and Structures',
+        url: 'https://en.wikipedia.org/wiki/Materials_and_Structures',
+        source: 'Wikipedia',
+        snippet: 'Peer-reviewed civil engineering journal covering concrete and masonry.',
+      },
+      {
+        title: 'Binary tree',
+        url: 'https://en.wikipedia.org/wiki/Binary_tree',
+        source: 'Wikipedia',
+        snippet: 'In computer science, a binary tree is a tree data structure where the top node is the root node.',
+      },
+    ]);
+
+    expect(
+      sanitizeReferences([
+        {
+          title: 'Child pornography',
+          url: 'https://en.wikipedia.org/wiki/Child_pornography',
+          source: 'Wikipedia',
+        },
+        {
+          title: 'Tree (disambiguation)',
+          url: 'https://en.wikipedia.org/wiki/Tree_(disambiguation)',
+          source: 'Wikipedia',
+        },
+      ])
+    ).toEqual([]);
+
+    const factChecker = new FactCheckModule([pollutedAdapter]);
+    const attached = await factChecker.attachAnswerReferences(
+      [
+        {
+          question_text: 'In a Binary Tree data structure, what is the designation given to the single node located at the very top?',
+          correct_answer: 'root node',
+          topic: 'Binary Tree',
+          subject: 'Data Structures',
+        },
+      ],
+      [
+        {
+          title: 'Materials and Structures',
+          url: 'https://en.wikipedia.org/wiki/Materials_and_Structures',
+          source: 'Wikipedia',
+          snippet: 'Civil engineering materials journal.',
+        },
+      ],
+      'Data Structures'
+    );
+
+    expect(attached[0].references).toHaveLength(1);
+    expect(attached[0].references[0].title).toBe('Binary tree');
+  });
+
   it('persists verified references on questions and returns them only after evaluation (not during generation)', async () => {
     const store = new InMemoryStoreAdapter();
     const orchestrator = new ExamOrchestrator(

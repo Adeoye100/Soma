@@ -959,7 +959,7 @@ Return ONLY a valid JSON array starting with [ and ending with ].
     "difficulty":      "${config.difficulty}",
     "topic":           "The specific topic or section from the material this question covers",
     "order_index":     1,
-    "points":          ${config.difficulty === 'hard' ? 3 : config.difficulty === 'medium' ? 2 : 1},
+    "points":          10,
     "subject":         "${config.subject || ''}"
   }
 ]

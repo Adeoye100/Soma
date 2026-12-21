@@ -73,6 +73,7 @@ export interface AnswerReference {
 
 export interface Evaluation {
   score: number;
+  maxScore?: number;
   feedback: string;
   isCorrect: boolean;
   topic: string;

@@ -260,7 +260,10 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   }, [examHistory, historyStorageKey]);
 
   const handleExamFinish = useCallback((result: ExamResult) => {
-    const maxScore = result.evaluations.length * 10;
+    const maxScore = result.evaluations.reduce(
+      (sum, e) => sum + (typeof e.maxScore === 'number' && e.maxScore > 0 ? e.maxScore : 10),
+      0
+    );
     const totalScore = result.evaluations.reduce((sum, e) => sum + (e.score || 0), 0);
     const computedScore = typeof result.score === 'number'
       ? result.score

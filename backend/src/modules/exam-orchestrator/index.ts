@@ -143,6 +143,7 @@ export interface EvaluateOutput {
     questionId: string;
     isCorrect: boolean;
     score: number;
+    maxScore: number;
     userAnswer: string;
     correctAnswer: string;
     feedback: string;
@@ -344,6 +345,7 @@ export class ExamOrchestrator {
             questionId: storedQ.id,
             isCorrect,
             score: isCorrect ? maxPoints : 0,
+            maxScore: maxPoints,
             userAnswer,
             correctAnswer,
             feedback: explanation || (isCorrect ? 'Matches the correct answer.' : `Correct answer: ${correctAnswer}.`),
@@ -362,6 +364,7 @@ export class ExamOrchestrator {
               questionId: storedQ.id,
               isCorrect: false,
               score: 0,
+              maxScore: maxPoints,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: explanation || (correctAnswer ? `Expected: ${correctAnswer}.` : 'No answer provided.'),
@@ -375,6 +378,7 @@ export class ExamOrchestrator {
               questionId: storedQ.id,
               isCorrect: true,
               score: maxPoints,
+              maxScore: maxPoints,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: explanation || 'Matches the expected term.',
@@ -392,6 +396,7 @@ export class ExamOrchestrator {
               questionId: storedQ.id,
               isCorrect: false,
               score: 0,
+              maxScore: maxPoints,
               userAnswer: boundedAnswer,
               correctAnswer,
               feedback: explanation || (correctAnswer ? `Expected: ${correctAnswer}.` : 'Answer did not match the expected term.'),
@@ -412,11 +417,16 @@ export class ExamOrchestrator {
           { answer: userAnswer }
         );
 
-        const clampedScore = Math.max(0, Math.min(maxPoints, Number.isFinite(evaluation.score) ? evaluation.score : 0));
+        const rawAiScore = Number.isFinite(evaluation.score) ? evaluation.score : 0;
+        const scaledScore = maxPoints === 10
+          ? rawAiScore
+          : Math.round(((Math.max(0, Math.min(10, rawAiScore)) / 10) * maxPoints) * 100) / 100;
+        const clampedScore = Math.max(0, Math.min(maxPoints, scaledScore));
         return {
           questionId: storedQ.id,
           isCorrect: evaluation.isCorrect,
           score: clampedScore,
+          maxScore: maxPoints,
           userAnswer,
           correctAnswer,
           feedback: condenseShortText(evaluation.feedback || explanation),

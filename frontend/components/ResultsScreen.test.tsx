@@ -211,4 +211,50 @@ describe('ResultsScreen green/red cards and verified reference links', () => {
     expect(screen.getByTestId('result-explanation-0').textContent).not.toMatch(/^Incorrect\./i);
     expect(screen.getByRole('link', { name: /TCP/i })).toBeInTheDocument();
   });
+
+  it('computes 80.0% accuracy for 8/10 correct when questions are scored out of 2 points (maxScore=2)', () => {
+    const questions = Array.from({ length: 10 }, (_, idx) => ({
+      id: `q-${idx + 1}`,
+      question: `Question ${idx + 1}`,
+      correctAnswer: 'A',
+      topic: 'Trees',
+    }));
+    const evaluations = questions.map((_, idx) => ({
+      score: idx < 8 ? 2 : 0,
+      maxScore: 2,
+      isCorrect: idx < 8,
+      topic: 'Trees',
+      correctAnswer: 'A',
+      feedback: idx < 8 ? 'Matches the correct answer.' : 'Correct answer: A.',
+    }));
+
+    const result: ExamResult = {
+      examId: 'exam-points-scale',
+      score: 80,
+      totalQuestions: 10,
+      timeTaken: 180,
+      config: {
+        title: 'Trees Quiz',
+        topics: 'Trees',
+        type: ExamType.OBJECTIVE,
+        difficulty: Difficulty.INTERMEDIATE,
+        intensity: TimeIntensity.MODERATE,
+        numQuestions: 10,
+      },
+      questions,
+      userAnswers: questions.map((_, idx) => (idx < 8 ? 'A' : 'B')),
+      evaluations,
+    };
+
+    const { container } = render(<ResultsScreen result={result} onRestart={vi.fn()} />);
+
+    expect(container.textContent).toContain('Correct (8)');
+    expect(container.textContent).toContain('Missed (2)');
+    expect(container.textContent).not.toContain('16.0%');
+    // Accuracy card should use green passing styling (>= 70%) rather than red failing styling (16.0%)
+    const accuracyCard = screen.getByText('Accuracy').closest('div');
+    const accuracyValue = accuracyCard?.querySelector('p');
+    expect(accuracyValue?.className).toContain('text-emerald-600');
+    expect(accuracyValue?.className).not.toContain('text-red-600');
+  });
 });

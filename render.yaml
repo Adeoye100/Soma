@@ -55,5 +55,13 @@ services:
         sync: false
       - key: BRAVE_SEARCH_API_KEY
         sync: false
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: WALLET_USD_TO_NGN_RATE
+        value: "1550"
       - key: UNLIMITED_EXAM_EMAILS
         value: adeoyeopeyemi951@gmail.com,adeptswe@gmail.com

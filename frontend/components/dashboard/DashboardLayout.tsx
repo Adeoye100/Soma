@@ -7,12 +7,13 @@ import { Page2Analytics } from './Page2Analytics';
 import { Page3History } from './Page3History';
 import { Page4Library } from './Page4Library';
 import { Page5Marketplace } from './Page5Marketplace';
+import { Page6Wallet } from './Page6Wallet';
 import { DashboardView, UploadedFileRecord } from './types';
 import { ExamConfig, ExamResult, Question } from '../../types';
 import AppIcon from '../AppIcon';
 import { DirectionalSlide } from '@/components/ui/motion-primitives';
 
-const VIEW_ORDER: DashboardView[] = ['studio', 'marketplace', 'analytics', 'history', 'library'];
+const VIEW_ORDER: DashboardView[] = ['studio', 'marketplace', 'wallet', 'analytics', 'history', 'library'];
 
 interface DashboardLayoutProps {
   user: User;
@@ -180,6 +181,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 onFileUploaded={handleFileUploaded}
                 initialMaterial={studioSeed ?? undefined}
                 onOpenMarketplace={() => handleSelectView('marketplace')}
+                onOpenWallet={() => handleSelectView('wallet')}
               />
             )}
 
@@ -189,6 +191,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 onCreateNewExam={() => handleSelectView('studio')}
               />
             )}
+
+            {currentView === 'wallet' && <Page6Wallet history={history} />}
 
             {currentView === 'analytics' && <Page2Analytics history={history} userId={user.id} />}
 

@@ -3,6 +3,7 @@ import { User } from '@supabase/supabase-js';
 import {
   BookOpen,
   Globe,
+  Wallet,
   BarChart3,
   Layers,
   ChevronLeft,
@@ -45,6 +46,11 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
     label: 'Exam Marketplace',
     badge: 'Free',
     icon: Globe,
+  },
+  {
+    id: 'wallet',
+    label: 'Wallet & Tiers',
+    icon: Wallet,
   },
   {
     id: 'analytics',

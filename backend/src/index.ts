@@ -34,6 +34,7 @@ import leaderboardRouter from '@/routes/leaderboard';
 import userRouter        from '@/routes/user';
 import documentsRouter   from '@/routes/documents-free';
 import marketplaceRouter from '@/routes/marketplace';
+import walletRouter      from '@/routes/wallet';
 import proctoringRouter, { publicCredentialsRouter } from '@/routes/proctoring';
 import healthRouter      from '@/routes/health';
 
@@ -120,6 +121,15 @@ app.use(
 // ── Body / compression / logging ─────────────────────────────────────────────
 // Tight 2 MB global body limit prevents memory exhaustion; /api/exam/generate mounts a 10 MB route-specific limit.
 app.use('/api/exam/generate', express.json({ limit: '10mb' }));
+app.use(
+  '/api/wallet/webhook',
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      (req as any).rawBody = buf;
+    },
+  })
+);
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ extended: true, limit: '2mb' }));
 app.use(compression());
@@ -153,6 +163,7 @@ app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/user',        authMiddleware, userRouter);
 app.use('/api/documents',   documentsRouter);   // authMiddleware applied per-route inside
 app.use('/api/marketplace', authMiddleware, marketplaceRouter);
+app.use('/api/wallet',      walletRouter);      // authMiddleware applied per-route inside; webhooks use HMAC verification
 app.use('/api/proctoring',  authMiddleware, proctoringRouter);
 app.use('/api/credentials', publicCredentialsRouter);
 

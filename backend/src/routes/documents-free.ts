@@ -18,6 +18,7 @@ import {
   ADMIN_MAX_FILE_SIZE_MB,
 } from '@/services/dailyExamLimitService';
 import { materialReplicaService } from '@/services/materialReplicaService';
+import { walletService } from '@/services/walletService';
 import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
 
@@ -102,33 +103,45 @@ const adminValidator = new FileSecurityValidator(
 const handleSingleUpload = (req: Request, res: Response, next: (err?: any) => void) => {
   const user = (req as AuthenticatedRequest).user;
   const isExempt = dailyExamLimitService.isExemptUser(user);
-  const activeUpload = isExempt ? adminUpload : standardUpload;
-  const maxFileSizeMb = isExempt ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB;
 
-  activeUpload.single('file')(req, res, (err: any) => {
-    if (!err) return next();
-    logger.warn('[documents/extract-text] Upload rejected', {
-      code: err?.code,
-      field: err?.field,
-      message: err?.message,
-      userId: user?.id,
-      isExempt,
-      maxFileSizeMb,
-      ip: req.ip,
+  void (async () => {
+    const tierState = user?.id ? await walletService.getTierState(user.id) : null;
+    const maxFileSizeMb = isExempt
+      ? Math.max(ADMIN_MAX_FILE_SIZE_MB, tierState?.maxFileSizeMb ?? ADMIN_MAX_FILE_SIZE_MB)
+      : (tierState?.maxFileSizeMb ?? STANDARD_MAX_FILE_SIZE_MB);
+    const maxFileSizeBytes = maxFileSizeMb * 1024 * 1024;
+    const dynamicUpload = multer({
+      storage: diskUploadStorage,
+      limits: { fileSize: maxFileSizeBytes },
+      fileFilter: uploadFileFilter,
     });
-    if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+    (req as any).resolvedMaxFileSizeBytes = maxFileSizeBytes;
+
+    dynamicUpload.single('file')(req, res, (err: any) => {
+      if (!err) return next();
+      logger.warn('[documents/extract-text] Upload rejected', {
+        code: err?.code,
+        field: err?.field,
+        message: err?.message,
+        userId: user?.id,
+        isExempt,
+        maxFileSizeMb,
+        ip: req.ip,
+      });
+      if (err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE') {
+        return res.status(400).json({
+          success: false,
+          error: `That file is larger than ${maxFileSizeMb} MB for your current tier. Upgrade in Wallet for up to 300 MB uploads.`,
+          code: 'FILE_TOO_LARGE',
+        });
+      }
       return res.status(400).json({
         success: false,
-        error: `That file is larger than ${maxFileSizeMb} MB. Please upload a smaller file.`,
-        code: 'FILE_TOO_LARGE',
+        error: err.message || 'We could not accept that file. Please choose another one.',
+        code: 'UPLOAD_REJECTED',
       });
-    }
-    return res.status(400).json({
-      success: false,
-      error: err.message || 'We could not accept that file. Please choose another one.',
-      code: 'UPLOAD_REJECTED',
     });
-  });
+  })().catch(next);
 };
 
 /**
@@ -168,7 +181,11 @@ router.post(
     try {
       const file = uploadedFile;
       const isExempt = dailyExamLimitService.isExemptUser(user);
-      const activeValidator = isExempt ? adminValidator : standardValidator;
+      const resolvedMaxBytes = Number((req as any).resolvedMaxFileSizeBytes) || (isExempt ? ADMIN_MAX_FILE_SIZE_BYTES : STANDARD_MAX_FILE_SIZE_BYTES);
+      const activeValidator =
+        resolvedMaxBytes > ADMIN_MAX_FILE_SIZE_BYTES
+          ? new FileSecurityValidator(createFileValidationConfig(resolvedMaxBytes, true, validatorScanOpts))
+          : (isExempt ? adminValidator : standardValidator);
 
       let fileBuffer: Buffer | undefined = file?.buffer;
       if (!fileBuffer && tempFilePath) {

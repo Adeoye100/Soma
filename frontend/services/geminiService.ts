@@ -15,6 +15,10 @@ export interface DailyExamQuota {
   quotaMode?: 'lifetime' | 'daily';
   maxMaterials?: number | null;
   maxFileSizeMb?: number;
+  activeTier?: 'free' | 'solla' | 'metro' | 'astro';
+  tierCodename?: string;
+  bonusExamsRemaining?: number;
+  privateExamsEnabled?: boolean;
   date: string;
   resetsAt: string | null;
 }
@@ -112,6 +116,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
   const payload = {
     title: config.title?.trim(),
     ...(config.courseCode?.trim() ? { courseCode: config.courseCode.trim() } : {}),
+    ...(config.isPrivate ? { isPrivate: true } : {}),
     topics: config.topics,
     subject: config.topics.split(',')[0]?.trim() || '', // Use first topic as subject
     description: config.description || '',

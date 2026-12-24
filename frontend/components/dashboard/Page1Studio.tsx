@@ -47,6 +47,7 @@ interface Page1StudioProps {
   onFileUploaded?: (file: UploadedFileRecord) => void;
   initialMaterial?: UploadedFileRecord;
   onOpenMarketplace?: () => void;
+  onOpenWallet?: () => void;
 }
 
 // Time-based welcome message pools fitting the exam / study context strictly from the user's list:
@@ -167,6 +168,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   onFileUploaded,
   initialMaterial,
   onOpenMarketplace,
+  onOpenWallet,
 }) => {
   const { getToken } = useClerkAuth();
   const rawUserName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Learner';
@@ -212,6 +214,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const [courseCode, setCourseCode] = useState<string>(() =>
     extractCourseCodeFromText(initialMaterial?.name)
   );
+  const [isPrivateExam, setIsPrivateExam] = useState<boolean>(false);
   const [marketplaceSuggestions, setMarketplaceSuggestions] = useState<MarketplaceExamCard[]>([]);
   const [startingSuggestionId, setStartingSuggestionId] = useState<string | null>(null);
 
@@ -527,6 +530,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       ...config,
       title: effectiveTitle,
       courseCode: courseCode.trim() || undefined,
+      isPrivate: Boolean(isPrivateExam && (isUnlimitedUser || dailyQuota?.privateExamsEnabled)),
       topics: activeTopics || 'Comprehensive Material Review',
       proctoringEnabled,
       enrolledDescriptor: proctoringEnabled ? enrolledDescriptor : null,
@@ -852,12 +856,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                       : `${dailyQuota.remaining} of ${dailyQuota.limit} free starter AI exams remaining. Community Exam Marketplace is always free.`
                   }
                 >
-                  <span>
-                    {dailyQuota.isUnlimited
-                      ? 'Unlimited'
+                <span>
+                  {dailyQuota.isUnlimited
+                    ? 'Unlimited'
+                    : (dailyQuota.bonusExamsRemaining ?? 0) > 0
+                      ? `${dailyQuota.tierCodename || 'Paid'} · ${dailyQuota.bonusExamsRemaining} battery`
                       : `${dailyQuota.remaining}/${dailyQuota.limit} starter left`}
-                  </span>
-                </div>
+                </span>
+              </div>
               )}
 
               <div className="hidden sm:flex items-center gap-1.5 text-[11px] font-mono tabular-nums text-text-3">
@@ -868,7 +874,15 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               <button
                 ref={launchBtnRef}
                 type="submit"
-                disabled={isExtracting || Boolean(dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0)}
+                disabled={
+                  isExtracting ||
+                  Boolean(
+                    dailyQuota &&
+                      !dailyQuota.isUnlimited &&
+                      dailyQuota.remaining === 0 &&
+                      (dailyQuota.bonusExamsRemaining ?? 0) <= 0
+                  )
+                }
                 className="inline-flex h-9 items-center gap-2 rounded-none border border-primary bg-primary px-4 text-xs sm:text-sm font-semibold text-primary-foreground transition-[background-color,transform] duration-150 ease-ui hover:bg-primary/90 active:scale-[0.97] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-45 disabled:cursor-not-allowed touch-manipulation"
               >
                 <span>Launch Exam</span>
@@ -877,44 +891,86 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
             </div>
           </div>
 
-          {/* Starter Exhausted Banner -> Direct Community Marketplace CTA */}
-          {dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0 && (
-            <div
-              data-testid="starter-quota-exhausted-banner"
-              className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-primary/50 bg-surface-2 px-3.5 py-2.5 text-xs"
-            >
-              <p className="text-text-1">
-                You have used all {dailyQuota.limit} free starter AI exams. Continue practicing unlimited exams for free in the Community Exam Marketplace.
-              </p>
-              {onOpenMarketplace && (
+          {/* Starter Exhausted Banner -> Direct Community Marketplace or Wallet Top-Up CTA */}
+          {dailyQuota &&
+            !dailyQuota.isUnlimited &&
+            dailyQuota.remaining === 0 &&
+            (dailyQuota.bonusExamsRemaining ?? 0) <= 0 && (
+              <div
+                data-testid="starter-quota-exhausted-banner"
+                className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-primary/50 bg-surface-2 px-3.5 py-2.5 text-xs"
+              >
+                <p className="text-text-1">
+                  You have used all {dailyQuota.limit} free starter AI exams. Practice unlimited exams for free in the Exam Marketplace, or top up a battery pack in Wallet.
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  {onOpenWallet && (
+                    <button
+                      type="button"
+                      onClick={onOpenWallet}
+                      className="inline-flex h-8 items-center justify-center rounded-none border border-border bg-base px-3 text-xs font-semibold text-text-1 hover:border-primary transition-colors"
+                    >
+                      Top up Battery
+                    </button>
+                  )}
+                  {onOpenMarketplace && (
+                    <button
+                      type="button"
+                      onClick={onOpenMarketplace}
+                      className="inline-flex h-8 items-center justify-center rounded-none border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+                    >
+                      Open Marketplace
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+          {/* Optional Course Code + Private Exam Toggle (Pro/Metro+) */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-text-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex items-center gap-2">
+                <label htmlFor="studio-course-code" className="font-mono uppercase tracking-wider text-[10px]">
+                  Course Code
+                </label>
+                <input
+                  id="studio-course-code"
+                  type="text"
+                  value={courseCode}
+                  onChange={(e) => setCourseCode(e.target.value.toUpperCase().slice(0, 16))}
+                  placeholder="e.g. CSC 301"
+                  className="h-7 w-28 rounded-none border border-border bg-base px-2 text-[11px] font-mono text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                />
+              </div>
+
+              {isUnlimitedUser || dailyQuota?.privateExamsEnabled ? (
                 <button
                   type="button"
-                  onClick={onOpenMarketplace}
-                  className="inline-flex h-8 items-center justify-center shrink-0 rounded-none border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+                  aria-pressed={isPrivateExam}
+                  onClick={() => setIsPrivateExam((v) => !v)}
+                  className={`h-7 px-2.5 border text-[10px] font-mono uppercase tracking-wider transition-colors ${
+                    isPrivateExam
+                      ? 'border-primary bg-primary text-primary-foreground font-semibold'
+                      : 'border-border bg-base text-text-2 hover:text-text-1'
+                  }`}
                 >
-                  Open Marketplace
+                  Private Session: {isPrivateExam ? 'On' : 'Off'}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={onOpenWallet}
+                  className="h-7 px-2.5 border border-border bg-base text-[10px] font-mono uppercase tracking-wider text-text-3 hover:text-text-1"
+                  title="Private Exam Sessions unlock starting from Pro (Metro)"
+                >
+                  Private Session (Pro / Metro+)
                 </button>
               )}
             </div>
-          )}
-
-          {/* Optional Course Code + Zero-Battery Marketplace Suggestions */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-text-3">
-            <div className="flex items-center gap-2">
-              <label htmlFor="studio-course-code" className="font-mono uppercase tracking-wider text-[10px]">
-                Course Code
-              </label>
-              <input
-                id="studio-course-code"
-                type="text"
-                value={courseCode}
-                onChange={(e) => setCourseCode(e.target.value.toUpperCase().slice(0, 16))}
-                placeholder="e.g. CSC 301"
-                className="h-7 w-28 rounded-none border border-border bg-base px-2 text-[11px] font-mono text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              />
-            </div>
             <span className="font-mono text-[10px] text-text-3">
-              Free exams are shared to the Exam Marketplace (papers only, never your scores).
+              {isPrivateExam
+                ? 'Private session: excluded from the Community Exam Marketplace.'
+                : 'Public exams are shared to the Exam Marketplace (papers only, never scores).'}
             </span>
           </div>
 

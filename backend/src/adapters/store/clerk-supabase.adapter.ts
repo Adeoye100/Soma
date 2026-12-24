@@ -7,6 +7,7 @@ import {
   ExamSessionRow,
   UserProfileRow,
   Page,
+  MarketplaceQueryOptions,
 } from '@/seams/soma-store';
 import { DatabaseError } from '@/shared/errors';
 import { cacheService } from '@/infrastructure/cache';
@@ -53,24 +54,47 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
       'createExam',
       async () => {
         const now = new Date().toISOString();
-        const { data: row, error } = await this.db
+        const basePayload = {
+          user_id: data.user_id,
+          title: data.title,
+          description: data.description ?? null,
+          type: data.type,
+          difficulty: data.difficulty,
+          num_questions: data.num_questions,
+          time_limit: data.time_limit ?? null,
+          status: data.status ?? 'draft',
+          config: (data as any).config ?? {},
+          metadata: (data as any).metadata ?? {},
+          created_at: now,
+          updated_at: now,
+        };
+        const marketplacePayload = {
+          ...basePayload,
+          is_public: data.is_public === true,
+          course_code: data.course_code ?? null,
+          course_title: data.course_title ?? data.title,
+          creator_display_name: data.creator_display_name ?? null,
+          creator_avatar_seed: data.creator_avatar_seed ?? null,
+          topics: Array.isArray(data.topics) ? data.topics : [],
+          attempt_count: typeof data.attempt_count === 'number' ? data.attempt_count : 1,
+        };
+
+        let { data: row, error } = await this.db
           .from('clerk_exams')
-          .insert([{
-            user_id: data.user_id,
-            title: data.title,
-            description: data.description ?? null,
-            type: data.type,
-            difficulty: data.difficulty,
-            num_questions: data.num_questions,
-            time_limit: data.time_limit ?? null,
-            status: data.status ?? 'draft',
-            config: (data as any).config ?? {},
-            metadata: (data as any).metadata ?? {},
-            created_at: now,
-            updated_at: now,
-          }])
+          .insert([marketplacePayload])
           .select('*')
           .single();
+
+        if (error && /(is_public|course_code|course_title|creator_display_name|topics|attempt_count)/i.test(error.message || '')) {
+          logger.warn('[ClerkSupabaseStoreAdapter] Marketplace columns missing on clerk_exams; retrying insert without them until migration 013 is applied');
+          const retry = await this.db
+            .from('clerk_exams')
+            .insert([basePayload])
+            .select('*')
+            .single();
+          row = retry.data;
+          error = retry.error;
+        }
 
         if (error) throw new DatabaseError(`Failed to create Clerk exam: ${error.message}`, { error });
         await cacheService.invalidateUserCache(data.user_id);
@@ -97,6 +121,119 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         return (data as ExamRow) ?? null;
       },
       this.fallback ? () => this.fallback!.getExam(id, userId) : undefined
+    );
+  }
+
+  async getPublicExam(id: string): Promise<ExamRow | null> {
+    if (!id) return null;
+    return this.runWithFallback(
+      'getPublicExam',
+      async () => {
+        const { data, error } = await this.db
+          .from('clerk_exams')
+          .select('*')
+          .eq('id', id)
+          .eq('is_public', true)
+          .single();
+        if (error && error.code !== 'PGRST116') {
+          if (/is_public/i.test(error.message || '')) return null;
+          throw new DatabaseError(`Failed to get public exam: ${error.message}`, { error });
+        }
+        return (data as ExamRow) ?? null;
+      },
+      this.fallback?.getPublicExam ? () => this.fallback!.getPublicExam!(id) : undefined
+    );
+  }
+
+  async getPublicQuestions(examId: string): Promise<QuestionRow[]> {
+    if (!examId) return [];
+    return this.runWithFallback(
+      'getPublicQuestions',
+      async () => {
+        const pub = await this.getPublicExam(examId);
+        if (!pub) return [];
+
+        const { data, error } = await this.db
+          .from('clerk_questions')
+          .select('*')
+          .eq('exam_id', examId)
+          .order('order_index', { ascending: true });
+
+        if (error) throw new DatabaseError(`Failed to get public exam questions: ${error.message}`, { error });
+        return ((data ?? []) as QuestionRow[]).map((row) => {
+          if (!row.metadata && row.id && this.questionMetadataCache.has(row.id)) {
+            return { ...row, metadata: this.questionMetadataCache.get(row.id) };
+          }
+          return row;
+        });
+      },
+      this.fallback?.getPublicQuestions ? () => this.fallback!.getPublicQuestions!(examId) : undefined
+    );
+  }
+
+  async listPublicExams(options: MarketplaceQueryOptions): Promise<Page<ExamRow>> {
+    return this.runWithFallback(
+      'listPublicExams',
+      async () => {
+        const offset = (options.page - 1) * options.limit;
+        let query = this.db
+          .from('clerk_exams')
+          .select(
+            'id, title, description, type, difficulty, num_questions, time_limit, status, is_public, course_code, course_title, creator_display_name, creator_avatar_seed, topics, attempt_count, created_at, updated_at',
+            { count: 'exact' }
+          )
+          .eq('is_public', true)
+          .eq('status', 'completed');
+
+        if (options.type && options.type.toUpperCase() !== 'ALL') {
+          query = query.eq('type', options.type.toUpperCase());
+        }
+        if (options.difficulty && options.difficulty.toLowerCase() !== 'all') {
+          query = query.eq('difficulty', options.difficulty.toLowerCase());
+        }
+        const trimmedQ = (options.q || '').trim().replace(/[%_,()]/g, ' ');
+        if (trimmedQ) {
+          query = query.or(
+            `course_code.ilike.%${trimmedQ}%,course_title.ilike.%${trimmedQ}%,title.ilike.%${trimmedQ}%,description.ilike.%${trimmedQ}%`
+          );
+        }
+
+        if (options.sort === 'popular') {
+          query = query.order('attempt_count', { ascending: false }).order('created_at', { ascending: false });
+        } else {
+          query = query.order('created_at', { ascending: false });
+        }
+
+        const { data, error, count } = await query.range(offset, offset + options.limit - 1);
+        if (error) {
+          if (/is_public|course_code/i.test(error.message || '')) {
+            return { data: [], total: 0 };
+          }
+          throw new DatabaseError(`Failed to list public exams: ${error.message}`, { error });
+        }
+
+        return { data: (data ?? []) as ExamRow[], total: count ?? 0 };
+      },
+      this.fallback?.listPublicExams ? () => this.fallback!.listPublicExams!(options) : undefined
+    );
+  }
+
+  async incrementPublicExamAttempts(examId: string): Promise<number> {
+    if (!examId) return 0;
+    return this.runWithFallback(
+      'incrementPublicExamAttempts',
+      async () => {
+        const { data, error } = await this.db.rpc('increment_marketplace_exam_attempts', {
+          p_exam_id: examId,
+        });
+        if (!error && typeof data === 'number') {
+          return data;
+        }
+        return 0;
+      },
+      this.fallback?.incrementPublicExamAttempts
+        ? () => this.fallback!.incrementPublicExamAttempts!(examId)
+        : undefined
     );
   }
 

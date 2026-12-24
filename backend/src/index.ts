@@ -10,6 +10,7 @@
  *         handles dev. No runtime path rewriting needed here.
  */
 import express, { Express, Request, Response, NextFunction } from 'express';
+import crypto from 'crypto';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -32,6 +33,7 @@ import resultRouter      from '@/routes/result';
 import leaderboardRouter from '@/routes/leaderboard';
 import userRouter        from '@/routes/user';
 import documentsRouter   from '@/routes/documents-free';
+import marketplaceRouter from '@/routes/marketplace';
 import proctoringRouter, { publicCredentialsRouter } from '@/routes/proctoring';
 import healthRouter      from '@/routes/health';
 
@@ -72,7 +74,7 @@ const corsOptions: cors.CorsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin', 'X-Somma-Device'],
   exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],
   maxAge: 600,
   optionsSuccessStatus: 204,
@@ -82,11 +84,32 @@ app.use(cors(corsOptions));
 app.options('*', cors(corsOptions));
 
 // ── Global rate limit ─────────────────────────────────────────────────────────
+// Key authenticated learners by a hash of their bearer subject so students on shared
+// campus Wi-Fi NAT do not exhaust each other's rate-limit bucket.
+function deriveRateLimitKey(req: Request): string {
+  const auth = req.headers.authorization;
+  if (auth && auth.startsWith('Bearer ')) {
+    const token = auth.slice(7).trim();
+    const parts = token.split('.');
+    if (parts.length === 3) {
+      try {
+        const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+        if (typeof payload?.sub === 'string' && payload.sub.length > 0) {
+          return `sub:${crypto.createHash('sha256').update(payload.sub).digest('hex').slice(0, 24)}`;
+        }
+      } catch {
+        // Fall through to IP keying for malformed tokens
+      }
+    }
+  }
+  return `ip:${req.ip || 'unknown'}`;
+}
 
 app.use(
   rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    max: (req) => (req.headers.authorization?.startsWith('Bearer ') ? 180 : 100),
+    keyGenerator: deriveRateLimitKey,
     standardHeaders: true,
     legacyHeaders: false,
     store: globalRateLimitStore,
@@ -129,6 +152,7 @@ app.use('/api/result',      authMiddleware, resultRouter);
 app.use('/api/leaderboard', leaderboardRouter);
 app.use('/api/user',        authMiddleware, userRouter);
 app.use('/api/documents',   documentsRouter);   // authMiddleware applied per-route inside
+app.use('/api/marketplace', authMiddleware, marketplaceRouter);
 app.use('/api/proctoring',  authMiddleware, proctoringRouter);
 app.use('/api/credentials', publicCredentialsRouter);
 

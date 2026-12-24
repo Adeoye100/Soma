@@ -1,4 +1,8 @@
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
 import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import { asyncHandler } from '@/middleware/errorHandler';
@@ -46,14 +50,37 @@ const uploadFileFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
   }
 };
 
+const UPLOAD_TMP_DIR = path.join(os.tmpdir(), 'soma-uploads');
+try {
+  fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
+} catch {
+  // Handled lazily by multer destination callback
+}
+
+// Disk-backed streaming storage avoids loading large uploads into Render's 512 MB RAM before validation.
+const diskUploadStorage = multer.diskStorage({
+  destination: (_req, _file, cb) => {
+    try {
+      fs.mkdirSync(UPLOAD_TMP_DIR, { recursive: true });
+      cb(null, UPLOAD_TMP_DIR);
+    } catch (err: any) {
+      cb(err, UPLOAD_TMP_DIR);
+    }
+  },
+  filename: (_req, file, cb) => {
+    const ext = path.extname(file.originalname || '').slice(0, 12).replace(/[^a-zA-Z0-9.]/g, '');
+    cb(null, `upload_${crypto.randomUUID()}${ext}`);
+  },
+});
+
 const standardUpload = multer({
-  storage: multer.memoryStorage(),
+  storage: diskUploadStorage,
   limits: { fileSize: STANDARD_MAX_FILE_SIZE_BYTES },
   fileFilter: uploadFileFilter,
 });
 
 const adminUpload = multer({
-  storage: multer.memoryStorage(),
+  storage: diskUploadStorage,
   limits: { fileSize: ADMIN_MAX_FILE_SIZE_BYTES },
   fileFilter: uploadFileFilter,
 });
@@ -135,21 +162,29 @@ router.post(
 
     activeUserExtractions.set(concurrencyKey, inFlight + 1);
 
+    const uploadedFile = (req as any).file;
+    const tempFilePath: string | undefined = uploadedFile?.path;
+
     try {
-      const file = (req as any).file;
+      const file = uploadedFile;
       const isExempt = dailyExamLimitService.isExemptUser(user);
       const activeValidator = isExempt ? adminValidator : standardValidator;
 
-      if (!file || !file.buffer) {
+      let fileBuffer: Buffer | undefined = file?.buffer;
+      if (!fileBuffer && tempFilePath) {
+        fileBuffer = await fs.promises.readFile(tempFilePath);
+      }
+
+      if (!file || !fileBuffer || fileBuffer.length === 0) {
         logger.warn('[documents/extract-text] Empty file upload received', { userId, ip: req.ip });
-        return res.status(400).json({ 
-          success: false, 
-          error: 'No file was uploaded, or the file is empty. Please choose a file and try again.' 
+        return res.status(400).json({
+          success: false,
+          error: 'No file was uploaded, or the file is empty. Please choose a file and try again.',
         });
       }
 
       // Security check: validate magic bytes, MIME type, and size
-      const validation = await activeValidator.validateBuffer(file.buffer, file.originalname, userId);
+      const validation = await activeValidator.validateBuffer(fileBuffer, file.originalname, userId);
       if (!validation.valid) {
         logger.warn('[documents/extract-text] Security validation failed', {
           fileName: file.originalname,
@@ -173,7 +208,7 @@ router.post(
 
       // Extract text using robust multi-step extraction ladder
       const extractionResult: ExtractionResult = await freeOcrService.extractText(
-        file.buffer,
+        fileBuffer,
         file.originalname,
         resolvedMimeType
       );
@@ -260,6 +295,9 @@ router.post(
         code: isKnownOperationalError ? err.code : 'EXTRACTION_ERROR'
       });
     } finally {
+      if (tempFilePath) {
+        void fs.promises.unlink(tempFilePath).catch(() => {});
+      }
       const current = activeUserExtractions.get(concurrencyKey) ?? 1;
       if (current <= 1) {
         activeUserExtractions.delete(concurrencyKey);
@@ -267,6 +305,66 @@ router.post(
         activeUserExtractions.set(concurrencyKey, current - 1);
       }
     }
+  })
+);
+
+/**
+ * @route   POST /api/documents/replicas/sync
+ * @desc    Store an ultra-compressed cross-device text replica extracted client-side in the browser
+ *          (keeps full 50-300 MB files in browser IndexedDB with near-zero backend RAM usage)
+ * @access  Private
+ */
+router.post(
+  '/replicas/sync',
+  authMiddleware,
+  uploadLimiter,
+  asyncHandler(async (req: AuthenticatedRequest, res: Response): Promise<any> => {
+    const userId = req.user?.id;
+    if (!userId) {
+      return res.status(401).json({ success: false, error: 'Please sign in to continue.' });
+    }
+
+    const fileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim().slice(0, 180) : '';
+    const mimeType = typeof req.body?.mimeType === 'string' ? req.body.mimeType.trim().slice(0, 120) : 'text/plain';
+    const content = typeof req.body?.content === 'string' ? req.body.content.trim() : '';
+    const originalSizeBytes = Number(req.body?.originalSizeBytes) || Buffer.byteLength(content, 'utf8');
+    const pages = Number.isFinite(Number(req.body?.pages)) ? Math.max(1, Math.min(500, Number(req.body.pages))) : 1;
+    const method = typeof req.body?.method === 'string' ? req.body.method.trim().slice(0, 60) : 'browser-extract';
+
+    if (!fileName || content.length < 20) {
+      return res.status(400).json({
+        success: false,
+        error: 'Extracted text was too short to sync.',
+      });
+    }
+
+    // Cap synced text payload to 1.5 MB uncompressed (~100-250 KB gzipped)
+    const boundedContent = content.slice(0, 1_500_000);
+    const saved = await materialReplicaService.saveReplica({
+      userId,
+      fileName,
+      mimeType,
+      originalFileSize: Math.max(0, Math.round(originalSizeBytes)),
+      extractedText: boundedContent,
+      metadata: {
+        method,
+        pages,
+        confidence: 0.98,
+      },
+    });
+
+    return res.status(200).json({
+      success: true,
+      replica: saved
+        ? {
+            id: saved.id,
+            compressedBytes: saved.compressedBytes,
+            uncompressedBytes: saved.uncompressedBytes,
+            sha256: saved.sha256,
+          }
+        : null,
+      replicaStatus: saved ? 'saved' : 'unavailable',
+    });
   })
 );
 

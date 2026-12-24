@@ -1,6 +1,7 @@
 import { getAuthToken } from './authToken';
 import { humanizeError, toUserFriendlyError } from '../utils/errorMessages';
 import { apiUrl } from '../utils/apiBase';
+import { getOrCreateDeviceToken } from '../utils/deviceFingerprint';
 import type { ExamConfig, Material, Question, UserAnswer, Evaluation } from '../types';
 import { ExamType, TimeIntensity, Difficulty } from '../types';
 
@@ -11,10 +12,11 @@ export interface DailyExamQuota {
   used: number;
   remaining: number | null;
   isUnlimited: boolean;
+  quotaMode?: 'lifetime' | 'daily';
   maxMaterials?: number | null;
   maxFileSizeMb?: number;
   date: string;
-  resetsAt: string;
+  resetsAt: string | null;
 }
 
 export interface BackendExamHistoryItem {
@@ -77,9 +79,11 @@ export const getDailyExamQuota = async (): Promise<DailyExamQuota | null> => {
  */
 export const generateExam = async (config: ExamConfig, materials: Material[]): Promise<Question[]> => {
   const token = await getAuthToken();
+  const deviceToken = await getOrCreateDeviceToken();
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
+    'X-Somma-Device': deviceToken,
   };
 
   if (token) {
@@ -107,6 +111,7 @@ export const generateExam = async (config: ExamConfig, materials: Material[]): P
 
   const payload = {
     title: config.title?.trim(),
+    ...(config.courseCode?.trim() ? { courseCode: config.courseCode.trim() } : {}),
     topics: config.topics,
     subject: config.topics.split(',')[0]?.trim() || '', // Use first topic as subject
     description: config.description || '',

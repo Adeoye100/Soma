@@ -1,6 +1,8 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
-import { Bell, X } from 'lucide-react';
+import { Bell, ShieldCheck, X } from 'lucide-react';
+import type { DailyExamQuota } from '../services/geminiService';
+import { getUserTrustStatus, UserTrustStatus } from '../services/marketplaceApi';
 import ExamScreen from './ExamScreen';
 import InfoModal from './InfoModal';
 import ResultsScreen from './ResultsScreen';
@@ -76,6 +78,22 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   const [showReminderOnboarding, setShowReminderOnboarding] = useState(false);
   const [isEditingReminder, setIsEditingReminder] = useState(false);
   const [showReminderBanner, setShowReminderBanner] = useState(false);
+  const [trustStatus, setTrustStatus] = useState<UserTrustStatus | null>(null);
+  const [starterQuota, setStarterQuota] = useState<DailyExamQuota | null>(null);
+  const [dismissedTrustNotice, setDismissedTrustNotice] = useState(false);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    let active = true;
+    void getUserTrustStatus().then((res) => {
+      if (!active || !res) return;
+      setTrustStatus(res.trust);
+      setStarterQuota(res.quota);
+    });
+    return () => {
+      active = false;
+    };
+  }, [user?.id, appState]);
   const browserNotifiedDayRef = useRef<string | null>(null);
 
   const userFirstName = useMemo(() => {
@@ -372,9 +390,13 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
         <DailyReminderOnboardingModal
           firstName={userFirstName}
           initialPreferences={reminderPrefs}
+          trustStatus={trustStatus}
+          starterRemaining={starterQuota?.remaining ?? null}
+          starterLimit={starterQuota?.limit ?? null}
           isEditing={isEditingReminder}
           onSave={handleSaveStudyReminder}
           onSkip={handleSkipStudyReminder}
+          onOpenMarketplace={() => setDashboardView('marketplace')}
         />
       )}
       {showInfoModal && <InfoModal onClose={() => setShowInfoModal(false)} />}
@@ -451,6 +473,64 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
           </div>
         </div>
       )}
+      {!showReminderOnboarding &&
+        !showReminderBanner &&
+        !dismissedTrustNotice &&
+        starterQuota &&
+        !starterQuota.isUnlimited &&
+        (starterQuota.remaining === 0 ||
+          trustStatus?.isDisposableBlocked ||
+          (trustStatus?.phoneVerificationRequired && !trustStatus.phoneVerified)) && (
+          <div
+            role="status"
+            data-testid="account-trust-notification-popup"
+            className="fixed bottom-4 right-4 z-40 max-w-sm rounded-none border border-border bg-surface-1/95 backdrop-blur-md p-4 shadow-xl text-text-1"
+          >
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-none border border-border bg-surface-2 text-text-1">
+                <ShieldCheck className="size-4" aria-hidden="true" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-semibold text-text-1">
+                    {trustStatus?.isDisposableBlocked
+                      ? 'Permanent email required'
+                      : trustStatus?.phoneVerificationRequired && !trustStatus.phoneVerified
+                        ? 'Verify your phone number'
+                        : 'Free starter AI exams complete'}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setDismissedTrustNotice(true)}
+                    aria-label="Dismiss notice"
+                    className="inline-flex size-7 items-center justify-center rounded-none border border-transparent text-text-3 hover:border-border hover:bg-surface-2 hover:text-text-1 transition-colors"
+                  >
+                    <X className="size-3.5" aria-hidden="true" />
+                  </button>
+                </div>
+                <p className="mt-1 text-xs text-text-2 leading-relaxed">
+                  {trustStatus?.isDisposableBlocked
+                    ? 'Temporary email domains cannot generate new AI exams. You can still practice unlimited community exams.'
+                    : trustStatus?.phoneVerificationRequired && !trustStatus.phoneVerified
+                      ? 'Verify your phone number in Account Settings to unlock AI generation, or jump into the Exam Marketplace.'
+                      : `You have used all ${starterQuota.limit} starter AI exams. Keep practicing for free in the Community Exam Marketplace with zero AI cost.`}
+                </p>
+                <div className="mt-3 flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDashboardView('marketplace');
+                      setDismissedTrustNotice(true);
+                    }}
+                    className="inline-flex h-8 items-center rounded-none border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+                  >
+                    Open Exam Marketplace
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
     </>
   );
 };

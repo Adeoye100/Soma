@@ -30,6 +30,12 @@ import PreExamCheckModal from '../proctoring/PreExamCheckModal';
 import { extractDocumentWithMeta } from '../../utils/extractText';
 import { humanizeError } from '../../utils/errorMessages';
 import { hydrateMaterialContent, saveBrowserMaterial } from '../../utils/browserMaterialStore';
+import {
+  getMarketplaceSuggestions,
+  MarketplaceExamCard,
+  startMarketplaceExam,
+} from '../../services/marketplaceApi';
+import { extractCourseCodeFromText } from '../../utils/browserDocumentExtractor';
 import { UploadedFileRecord } from './types';
 import Loader from '../Loader';
 import { useMagneticHover } from '../../utils/animeMotion';
@@ -40,6 +46,7 @@ interface Page1StudioProps {
   onExamStart: (questions: Question[], config: ExamConfig) => void;
   onFileUploaded?: (file: UploadedFileRecord) => void;
   initialMaterial?: UploadedFileRecord;
+  onOpenMarketplace?: () => void;
 }
 
 // Time-based welcome message pools fitting the exam / study context strictly from the user's list:
@@ -159,6 +166,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   onExamStart,
   onFileUploaded,
   initialMaterial,
+  onOpenMarketplace,
 }) => {
   const { getToken } = useClerkAuth();
   const rawUserName = user.user_metadata?.full_name || user.email?.split('@')[0] || 'Learner';
@@ -201,6 +209,11 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractingFileName, setExtractingFileName] = useState<string | null>(null);
   const [dailyQuota, setDailyQuota] = useState<DailyExamQuota | null>(null);
+  const [courseCode, setCourseCode] = useState<string>(() =>
+    extractCourseCodeFromText(initialMaterial?.name)
+  );
+  const [marketplaceSuggestions, setMarketplaceSuggestions] = useState<MarketplaceExamCard[]>([]);
+  const [startingSuggestionId, setStartingSuggestionId] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -211,6 +224,36 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    const querySeed = (courseCode || promptText).trim();
+    if (querySeed.length < 3) {
+      setMarketplaceSuggestions([]);
+      return;
+    }
+    let active = true;
+    const timer = window.setTimeout(() => {
+      void getMarketplaceSuggestions(querySeed).then((items) => {
+        if (active) setMarketplaceSuggestions(items);
+      });
+    }, 350);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [courseCode, promptText]);
+
+  const handleStartSuggestedExam = async (examId: string) => {
+    setStartingSuggestionId(examId);
+    setErrorMessage(null);
+    try {
+      const started = await startMarketplaceExam(examId);
+      onExamStart(started.questions, started.config);
+    } catch (err: any) {
+      setErrorMessage(err?.message || 'Could not launch that community exam.');
+      setStartingSuggestionId(null);
+    }
+  };
 
   // Hydrate large or replica-backed initial material from browser IndexedDB or compressed DB replica
   useEffect(() => {
@@ -428,6 +471,10 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       const combined = [...prev, ...newMaterials];
       return maxMaterials !== null ? combined.slice(0, maxMaterials) : combined;
     });
+    if (!courseCode && newMaterials.length > 0) {
+      const detected = extractCourseCodeFromText(newMaterials[0].name);
+      if (detected) setCourseCode(detected);
+    }
   };
 
   const handleDrop = async (e: React.DragEvent) => {
@@ -479,6 +526,7 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
     const finalConfig: ExamConfig = {
       ...config,
       title: effectiveTitle,
+      courseCode: courseCode.trim() || undefined,
       topics: activeTopics || 'Comprehensive Material Review',
       proctoringEnabled,
       enrolledDescriptor: proctoringEnabled ? enrolledDescriptor : null,
@@ -800,14 +848,14 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                   className="hidden md:inline-flex h-9 items-center px-2.5 text-[11px] font-mono tabular-nums border border-border text-text-2"
                   title={
                     dailyQuota.isUnlimited
-                      ? 'Unlimited daily exams enabled for this account'
-                      : `${dailyQuota.remaining} of ${dailyQuota.limit} daily exams remaining (resets at midnight UTC)`
+                      ? 'Unlimited AI exams enabled for this account'
+                      : `${dailyQuota.remaining} of ${dailyQuota.limit} free starter AI exams remaining. Community Exam Marketplace is always free.`
                   }
                 >
                   <span>
                     {dailyQuota.isUnlimited
                       ? 'Unlimited'
-                      : `${dailyQuota.remaining}/${dailyQuota.limit} left`}
+                      : `${dailyQuota.remaining}/${dailyQuota.limit} starter left`}
                   </span>
                 </div>
               )}
@@ -828,6 +876,97 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
               </button>
             </div>
           </div>
+
+          {/* Starter Exhausted Banner -> Direct Community Marketplace CTA */}
+          {dailyQuota && !dailyQuota.isUnlimited && dailyQuota.remaining === 0 && (
+            <div
+              data-testid="starter-quota-exhausted-banner"
+              className="mt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border border-primary/50 bg-surface-2 px-3.5 py-2.5 text-xs"
+            >
+              <p className="text-text-1">
+                You have used all {dailyQuota.limit} free starter AI exams. Continue practicing unlimited exams for free in the Community Exam Marketplace.
+              </p>
+              {onOpenMarketplace && (
+                <button
+                  type="button"
+                  onClick={onOpenMarketplace}
+                  className="inline-flex h-8 items-center justify-center shrink-0 rounded-none border border-primary bg-primary px-3 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  Open Marketplace
+                </button>
+              )}
+            </div>
+          )}
+
+          {/* Optional Course Code + Zero-Battery Marketplace Suggestions */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-1 text-[11px] text-text-3">
+            <div className="flex items-center gap-2">
+              <label htmlFor="studio-course-code" className="font-mono uppercase tracking-wider text-[10px]">
+                Course Code
+              </label>
+              <input
+                id="studio-course-code"
+                type="text"
+                value={courseCode}
+                onChange={(e) => setCourseCode(e.target.value.toUpperCase().slice(0, 16))}
+                placeholder="e.g. CSC 301"
+                className="h-7 w-28 rounded-none border border-border bg-base px-2 text-[11px] font-mono text-text-1 placeholder:text-text-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              />
+            </div>
+            <span className="font-mono text-[10px] text-text-3">
+              Free exams are shared to the Exam Marketplace (papers only, never your scores).
+            </span>
+          </div>
+
+          {marketplaceSuggestions.length > 0 && (
+            <div
+              data-testid="marketplace-suggestions-strip"
+              className="border border-border bg-base/80 p-3 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-mono uppercase tracking-wider text-text-2">
+                  Ready in Exam Marketplace (0 Battery Cost)
+                </span>
+                {onOpenMarketplace && (
+                  <button
+                    type="button"
+                    onClick={onOpenMarketplace}
+                    className="text-[11px] font-mono text-text-1 underline underline-offset-2"
+                  >
+                    Browse all
+                  </button>
+                )}
+              </div>
+              <div className="flex flex-col gap-1.5">
+                {marketplaceSuggestions.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-2 border border-border bg-surface-1 px-2.5 py-1.5 text-xs"
+                  >
+                    <div className="min-w-0 flex items-center gap-2">
+                      {item.courseCode && (
+                        <span className="px-1.5 py-0.5 border border-primary bg-primary text-primary-foreground text-[10px] font-mono font-semibold shrink-0">
+                          {item.courseCode}
+                        </span>
+                      )}
+                      <span className="truncate text-text-1 font-medium">{item.courseTitle}</span>
+                      <span className="hidden sm:inline text-[10px] font-mono text-text-3 shrink-0">
+                        {item.numQuestions} Qs · {item.creatorDisplayName}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={startingSuggestionId !== null}
+                      onClick={() => void handleStartSuggestedExam(item.id)}
+                      className="h-7 px-2.5 shrink-0 rounded-none border border-border bg-surface-2 hover:bg-primary hover:text-primary-foreground hover:border-primary text-[11px] font-mono font-semibold text-text-1 transition-colors"
+                    >
+                      {startingSuggestionId === item.id ? 'Starting…' : 'Take (0 Battery)'}
+                    </button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </form>
 
         {/* Detailed Configuration Accordion (interruptible expand/collapse) */}

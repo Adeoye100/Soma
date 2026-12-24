@@ -27,8 +27,24 @@ export interface ExamRow {
   user_id: string;
   status?: string;
   metadata?: Record<string, any>;
+  is_public?: boolean;
+  course_code?: string | null;
+  course_title?: string | null;
+  creator_display_name?: string | null;
+  creator_avatar_seed?: string | null;
+  topics?: string[];
+  attempt_count?: number;
   created_at: string;
   updated_at: string;
+}
+
+export interface MarketplaceQueryOptions {
+  q?: string;
+  type?: string;
+  difficulty?: string;
+  sort?: 'recent' | 'popular';
+  page: number;
+  limit: number;
 }
 
 export interface QuestionRow {
@@ -125,6 +141,16 @@ export interface SomaStore {
   ): Promise<QuestionRow[]>;
 
   getQuestions(examId: string, userId: string): Promise<QuestionRow[]>;
+
+  // ── Community Marketplace (public exams only, never exposes private exams) ─
+
+  getPublicExam?(id: string): Promise<ExamRow | null>;
+
+  getPublicQuestions?(examId: string): Promise<QuestionRow[]>;
+
+  listPublicExams?(options: MarketplaceQueryOptions): Promise<Page<ExamRow>>;
+
+  incrementPublicExamAttempts?(examId: string): Promise<number>;
 
   // ── Exam sessions & results ────────────────────────────────────────────────
 

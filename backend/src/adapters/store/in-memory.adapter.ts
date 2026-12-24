@@ -18,6 +18,7 @@ import {
   ExamSessionRow,
   UserProfileRow,
   Page,
+  MarketplaceQueryOptions,
 } from '@/seams/soma-store';
 
 let _idCounter = 0;
@@ -56,6 +57,67 @@ export class InMemoryStoreAdapter implements SomaStore {
     const row = this.exams.get(id);
     if (!row || row.user_id !== userId) return null;
     return row;
+  }
+
+  async getPublicExam(id: string): Promise<ExamRow | null> {
+    const row = this.exams.get(id);
+    if (!row || row.is_public !== true) return null;
+    return row;
+  }
+
+  async getPublicQuestions(examId: string): Promise<QuestionRow[]> {
+    const pub = await this.getPublicExam(examId);
+    if (!pub) return [];
+    return [...this.questions.values()]
+      .filter((q) => q.exam_id === examId)
+      .sort((a, b) => (a.order_index ?? 0) - (b.order_index ?? 0));
+  }
+
+  async listPublicExams(options: MarketplaceQueryOptions): Promise<Page<ExamRow>> {
+    const qLower = (options.q || '').trim().toLowerCase();
+    const typeFilter = (options.type || '').trim().toUpperCase();
+    const diffFilter = (options.difficulty || '').trim().toLowerCase();
+
+    let matches = [...this.exams.values()].filter((e) => {
+      if (e.is_public !== true) return false;
+      if (e.status && e.status !== 'completed') return false;
+      if (typeFilter && typeFilter !== 'ALL' && String(e.type).toUpperCase() !== typeFilter) return false;
+      if (diffFilter && diffFilter !== 'all' && String(e.difficulty).toLowerCase() !== diffFilter) return false;
+      if (qLower) {
+        const haystack = [
+          e.course_code || '',
+          e.course_title || '',
+          e.title || '',
+          e.description || '',
+          ...(Array.isArray(e.topics) ? e.topics : []),
+          e.creator_display_name || '',
+        ]
+          .join(' ')
+          .toLowerCase();
+        if (!haystack.includes(qLower)) return false;
+      }
+      return true;
+    });
+
+    if (options.sort === 'popular') {
+      matches.sort((a, b) => (b.attempt_count ?? 1) - (a.attempt_count ?? 1) || b.created_at.localeCompare(a.created_at));
+    } else {
+      matches.sort((a, b) => b.created_at.localeCompare(a.created_at));
+    }
+
+    const offset = (options.page - 1) * options.limit;
+    return {
+      data: matches.slice(offset, offset + options.limit),
+      total: matches.length,
+    };
+  }
+
+  async incrementPublicExamAttempts(examId: string): Promise<number> {
+    const row = this.exams.get(examId);
+    if (!row || row.is_public !== true) return 0;
+    const next = (row.attempt_count ?? 1) + 1;
+    this.exams.set(examId, { ...row, attempt_count: next, updated_at: now() });
+    return next;
   }
 
   async getUserExams(userId: string, page: number, limit: number): Promise<Page<ExamRow>> {

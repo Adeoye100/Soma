@@ -3,6 +3,7 @@ import path from 'path';
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { config } from '@/config';
 import { logger } from '@/shared/utils/logger';
+import { canonicalizeEmail } from '@/services/accountAbuseService';
 
 export const STANDARD_MAX_MATERIALS = 3;
 export const ADMIN_MAX_MATERIALS = 25;
@@ -16,10 +17,11 @@ export interface DailyExamQuotaStatus {
   used: number;
   remaining: number | null; // null indicates unlimited
   isUnlimited: boolean;
+  quotaMode: 'lifetime' | 'daily';
   maxMaterials: number | null; // null indicates unlimited
   maxFileSizeMb: number;
   date: string; // YYYY-MM-DD (UTC)
-  resetsAt: string; // ISO timestamp for next midnight UTC
+  resetsAt: string | null; // null when quotaMode === 'lifetime'
 }
 
 export interface DailyExamQuotaCheck {
@@ -117,13 +119,11 @@ export class DailyExamLimitService {
   }
 
   private rollDateIfNeeded(now = new Date()): void {
+    // Free tier uses a 3-exam lifetime starter allowance (no midnight reset).
+    // Only update currentDate metadata without wiping starter consumption counts.
     const today = getUtcDateKey(now);
     if (today !== this.currentDate) {
       this.currentDate = today;
-      this.counts.clear();
-      if (this.persistToDisk) {
-        this.saveToDisk();
-      }
     }
   }
 
@@ -132,7 +132,7 @@ export class DailyExamLimitService {
       if (!fs.existsSync(this.storageFilePath)) return;
       const raw = fs.readFileSync(this.storageFilePath, 'utf-8');
       const parsed = JSON.parse(raw) as PersistedUsage;
-      if (parsed && parsed.date === this.currentDate && parsed.counts && typeof parsed.counts === 'object') {
+      if (parsed && parsed.counts && typeof parsed.counts === 'object') {
         this.counts.clear();
         for (const [key, val] of Object.entries(parsed.counts)) {
           if (typeof val === 'number' && val > 0) {
@@ -164,16 +164,18 @@ export class DailyExamLimitService {
   }
 
   private normalizeIdentityKey(userId: string, email?: string): string {
-    const cleanEmail = email?.trim().toLowerCase();
-    if (cleanEmail && !cleanEmail.endsWith('@clerk.local')) {
-      return `email:${cleanEmail}`;
+    const canonical = canonicalizeEmail(email);
+    if (canonical && !canonical.endsWith('@clerk.local')) {
+      return `email:${canonical}`;
     }
     return `uid:${userId}`;
   }
 
   isExemptEmail(email?: string): boolean {
     if (!email) return false;
-    return this.exemptEmails.has(email.trim().toLowerCase());
+    const raw = email.trim().toLowerCase();
+    const canonical = canonicalizeEmail(email);
+    return this.exemptEmails.has(raw) || this.exemptEmails.has(canonical);
   }
 
   isExemptUser(user?: { id?: string; email?: string; role?: string } | null): boolean {
@@ -196,10 +198,11 @@ export class DailyExamLimitService {
       used,
       remaining: isUnlimited ? null : Math.max(0, this.dailyLimit - used),
       isUnlimited,
+      quotaMode: 'lifetime',
       maxMaterials: isUnlimited ? null : STANDARD_MAX_MATERIALS,
       maxFileSizeMb: isUnlimited ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB,
       date: this.currentDate,
-      resetsAt: getNextUtcMidnightIso(now),
+      resetsAt: null,
     };
   }
 
@@ -265,8 +268,8 @@ export class DailyExamLimitService {
   }
 
   /**
-   * Read daily quota status from Supabase Postgres when configured (durable across deploys),
-   * falling back to the local in-process store in tests or offline development.
+   * Read lifetime free starter quota status from Supabase Postgres when configured
+   * (durable across deploys), falling back to the local in-process store in tests or offline dev.
    */
   async getQuotaStatusAsync(
     userId: string,
@@ -285,10 +288,9 @@ export class DailyExamLimitService {
 
     try {
       const { data, error } = await supabase
-        .from('daily_exam_quotas')
+        .from('lifetime_free_exam_quotas')
         .select('used_count')
         .eq('identity_key', key)
-        .eq('quota_date', quotaDate)
         .single();
 
       if (!error || error.code === 'PGRST116') {
@@ -298,19 +300,20 @@ export class DailyExamLimitService {
           used,
           remaining: isUnlimited ? null : Math.max(0, this.dailyLimit - used),
           isUnlimited,
+          quotaMode: 'lifetime',
           maxMaterials: isUnlimited ? null : STANDARD_MAX_MATERIALS,
           maxFileSizeMb: isUnlimited ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB,
           date: quotaDate,
-          resetsAt: getNextUtcMidnightIso(now),
+          resetsAt: null,
         };
       }
 
-      logger.warn('[DailyExamLimit] DB quota lookup fell back to local store', {
+      logger.warn('[DailyExamLimit] Lifetime DB quota lookup fell back to local store', {
         error: error.message,
         code: error.code,
       });
     } catch (err: any) {
-      logger.warn('[DailyExamLimit] DB quota lookup exception, using local store', {
+      logger.warn('[DailyExamLimit] Lifetime DB quota lookup exception, using local store', {
         error: err?.message,
       });
     }
@@ -319,9 +322,8 @@ export class DailyExamLimitService {
   }
 
   /**
-   * Atomically reserve one daily exam slot via Postgres `reserve_daily_exam_quota` RPC
-   * (safe across concurrent requests and multiple container instances), with automatic
-   * rollback RPC if generation fails.
+   * Atomically reserve one lifetime free starter exam slot via Postgres
+   * `reserve_lifetime_free_exam_quota` RPC, with automatic rollback if AI generation fails.
    */
   async reserveQuotaSlotAsync(
     userId: string,
@@ -339,10 +341,9 @@ export class DailyExamLimitService {
     const isUnlimited = this.isExemptUser({ id: userId, email });
 
     try {
-      const { data, error } = await supabase.rpc('reserve_daily_exam_quota', {
+      const { data, error } = await supabase.rpc('reserve_lifetime_free_exam_quota', {
         p_identity_key: key,
-        p_quota_date: quotaDate,
-        p_daily_limit: isUnlimited ? null : this.dailyLimit,
+        p_limit: isUnlimited ? null : this.dailyLimit,
       });
 
       const row = Array.isArray(data) ? data[0] : data;
@@ -353,10 +354,11 @@ export class DailyExamLimitService {
           used,
           remaining: isUnlimited ? null : Math.max(0, this.dailyLimit - used),
           isUnlimited,
+          quotaMode: 'lifetime',
           maxMaterials: isUnlimited ? null : STANDARD_MAX_MATERIALS,
           maxFileSizeMb: isUnlimited ? ADMIN_MAX_FILE_SIZE_MB : STANDARD_MAX_FILE_SIZE_MB,
           date: quotaDate,
-          resetsAt: getNextUtcMidnightIso(now),
+          resetsAt: null,
         };
 
         let rolledBack = false;
@@ -367,12 +369,11 @@ export class DailyExamLimitService {
             if (rolledBack || !row.allowed) return;
             rolledBack = true;
             void Promise.resolve(
-              supabase.rpc('release_daily_exam_quota', {
+              supabase.rpc('release_lifetime_free_exam_quota', {
                 p_identity_key: key,
-                p_quota_date: quotaDate,
               })
             ).catch((rbErr: any) => {
-              logger.warn('[DailyExamLimit] Failed to release reserved quota slot in DB', {
+              logger.warn('[DailyExamLimit] Failed to release reserved lifetime quota slot in DB', {
                 error: rbErr?.message,
               });
             });
@@ -381,13 +382,13 @@ export class DailyExamLimitService {
       }
 
       if (error) {
-        logger.warn('[DailyExamLimit] DB reserve RPC fell back to local store', {
+        logger.warn('[DailyExamLimit] Lifetime DB reserve RPC fell back to local store', {
           error: error.message,
           code: error.code,
         });
       }
     } catch (err: any) {
-      logger.warn('[DailyExamLimit] DB reserve RPC exception, using local store', {
+      logger.warn('[DailyExamLimit] Lifetime DB reserve RPC exception, using local store', {
         error: err?.message,
       });
     }

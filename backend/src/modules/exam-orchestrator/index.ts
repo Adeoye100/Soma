@@ -103,6 +103,11 @@ export interface GenerateInput {
   numQuestions: number;
   timeLimit?: number;
   materials: AIMaterial[];
+  isPublic?: boolean;
+  courseCode?: string | null;
+  courseTitle?: string | null;
+  creatorDisplayName?: string | null;
+  creatorAvatarSeed?: string | null;
 }
 
 export interface GenerateOutput {
@@ -202,15 +207,23 @@ export class ExamOrchestrator {
       topicList.slice(0, 3).join(', ') + (topicList.length > 3 ? '…' : '');
 
     // 1. Create exam record (status: draft)
+    const cleanTopics = topicList.filter(Boolean).slice(0, 10);
     const exam = await this.store.createExam({
       title: derivedTitle,
-      description: input.description ?? `Exam covering ${topicList.length} topic(s)`,
+      description: input.description ?? `Exam covering ${cleanTopics.length || topicList.length} topic(s)`,
       type: input.type,
       difficulty: input.difficulty,
       num_questions: input.numQuestions,
       time_limit: input.timeLimit,
       user_id: input.userId,
       status: 'draft',
+      is_public: input.isPublic === true,
+      course_code: input.courseCode ?? null,
+      course_title: input.courseTitle ?? derivedTitle,
+      creator_display_name: input.creatorDisplayName ?? null,
+      creator_avatar_seed: input.creatorAvatarSeed ?? null,
+      topics: cleanTopics,
+      attempt_count: 1,
     });
 
     // 2. Mark processing
@@ -309,16 +322,32 @@ export class ExamOrchestrator {
       throw Object.assign(new Error('Unauthorized: exam ownership context is required'), { status: 403 });
     }
 
-    // N1 / H-01: Verify exam ownership at the seam before reading questions or persisting results.
-    const exam = await this.store.getExam(input.examId, input.userId);
-    if (!exam || exam.user_id !== input.userId) {
+    // N1 / H-01: Verify exam ownership at the seam, OR allow zero-AI evaluation strictly for a user
+    // who explicitly started an active Marketplace session on a public exam.
+    let exam = await this.store.getExam(input.examId, input.userId);
+    let isMarketplaceAttempt = false;
+    if (!exam) {
+      const publicExam = this.store.getPublicExam
+        ? await this.store.getPublicExam(input.examId)
+        : null;
+      if (publicExam && publicExam.is_public === true) {
+        const activeSession = await this.store.getActiveSession(input.examId, input.userId);
+        if (activeSession) {
+          exam = publicExam;
+          isMarketplaceAttempt = true;
+        }
+      }
+    }
+    if (!exam) {
       throw Object.assign(new Error('Unauthorized: exam not found or does not belong to this user'), {
         status: 403,
       });
     }
 
     // Authoritative server-stored questions and answer keys only; ignore any caller-supplied grading metadata.
-    const storedQuestions = await this.store.getQuestions(input.examId, input.userId);
+    const storedQuestions = isMarketplaceAttempt && this.store.getPublicQuestions
+      ? await this.store.getPublicQuestions(input.examId)
+      : await this.store.getQuestions(input.examId, input.userId);
     if (storedQuestions.length === 0) {
       throw Object.assign(new Error('Exam questions not found'), { status: 404 });
     }
@@ -404,6 +433,59 @@ export class ExamOrchestrator {
               references,
             };
           }
+        }
+
+        // Marketplace zero-AI guarantee: grade Short-Answer / Essay deterministically against the
+        // stored model answer without invoking any LLM tokens when taking a Community Marketplace exam.
+        if (isMarketplaceAttempt) {
+          const normalizedUser = userAnswer.trim().toLowerCase();
+          const isBlank = !normalizedUser || normalizedUser === 'no answer provided.';
+          if (isBlank || detectPromptInjection(userAnswer)) {
+            return {
+              questionId: storedQ.id,
+              isCorrect: false,
+              score: 0,
+              maxScore: maxPoints,
+              userAnswer,
+              correctAnswer,
+              feedback: explanation || (correctAnswer ? `Model answer: ${correctAnswer}.` : 'No answer provided.'),
+              topic,
+              references,
+            };
+          }
+
+          const stopSet = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'are', 'was', 'were', 'has', 'have', 'not']);
+          const modelTokens = Array.from(
+            new Set(
+              correctAnswer
+                .toLowerCase()
+                .replace(/[^\w\s]/g, ' ')
+                .split(/\s+/)
+                .filter((w) => w.length >= 3 && !stopSet.has(w))
+            )
+          );
+          const userTokenSet = new Set(
+            normalizedUser
+              .replace(/[^\w\s]/g, ' ')
+              .split(/\s+/)
+              .filter((w) => w.length >= 3)
+          );
+          const overlapCount = modelTokens.filter((t) => userTokenSet.has(t)).length;
+          const ratio = modelTokens.length > 0 ? overlapCount / modelTokens.length : 0;
+          const detScore = Math.round(Math.min(1, ratio / 0.6) * maxPoints);
+          const detCorrect = ratio >= 0.45;
+
+          return {
+            questionId: storedQ.id,
+            isCorrect: detCorrect,
+            score: detScore,
+            maxScore: maxPoints,
+            userAnswer,
+            correctAnswer,
+            feedback: explanation || (detCorrect ? 'Key concepts match the model answer.' : `Expected key points: ${correctAnswer}.`),
+            topic,
+            references,
+          };
         }
 
         // Short-answer / Essay: AI evaluation using stored question and stored answer key only

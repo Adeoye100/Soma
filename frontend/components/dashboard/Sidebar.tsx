@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { User } from '@supabase/supabase-js';
 import {
   BookOpen,
+  Globe,
   BarChart3,
   Layers,
   ChevronLeft,
@@ -38,6 +39,12 @@ const PRIMARY_NAV_ITEMS: NavItem[] = [
     id: 'studio',
     label: 'New exam',
     icon: BookOpen,
+  },
+  {
+    id: 'marketplace',
+    label: 'Exam Marketplace',
+    badge: 'Free',
+    icon: Globe,
   },
   {
     id: 'analytics',
@@ -88,7 +95,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="flex flex-col gap-4 p-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 overflow-hidden">
-            <AppIcon className="size-9 rounded-full shrink-0" />
+            <AppIcon className="size-9 shrink-0" />
             {!collapsed && (
               <div className="flex flex-col overflow-hidden">
                 <span

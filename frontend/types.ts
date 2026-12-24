@@ -25,12 +25,15 @@ export enum TimeIntensity {
 
 export interface ExamConfig {
   title: string;
+  courseCode?: string;
   topics: string;
   description?: string;
   type: ExamType;
   difficulty: Difficulty;
   intensity: TimeIntensity;
   numQuestions: number;
+  isMarketplaceExam?: boolean;
+  isPrivate?: boolean;
   proctoringEnabled?: boolean;
   enrolledDescriptor?: number[] | null;
   lockdownEnabled?: boolean;

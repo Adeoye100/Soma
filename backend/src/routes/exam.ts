@@ -36,6 +36,14 @@ import {
   STANDARD_MAX_MATERIALS,
   ADMIN_MAX_MATERIALS,
 } from '@/services/dailyExamLimitService';
+import {
+  accountAbuseService,
+  formatCreatorDisplayName,
+  hashDeviceToken,
+  isDisposableEmail,
+  normalizeCourseCode,
+} from '@/services/accountAbuseService';
+import { invalidateMarketplaceCache } from '@/routes/marketplace';
 import { generateExam, evaluateAnswer } from '@/services/geminiService';
 import { createClient } from '@supabase/supabase-js';
 import { config } from '@/config';
@@ -143,7 +151,7 @@ const clerkFallbackStore = new PersistentClerkExamStore(
 );
 
 let clerkPostgresStore: ClerkSupabaseStoreAdapter | null = null;
-function getClerkExamStore() {
+export function getClerkExamStore() {
   const isTest = process.env.NODE_ENV === 'test';
   const isDev = process.env.NODE_ENV === 'development';
   const serviceKey = config.supabaseServiceKey || config.supabaseAnonKey;
@@ -255,7 +263,40 @@ router.post(
     const userRole = req.user?.role;
     const isExempt = dailyExamLimitService.isExemptUser(req.user);
     const effectiveMaxMaterials = isExempt ? ADMIN_MAX_MATERIALS : MAX_MATERIALS_PER_EXAM;
-    const { title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials } = req.body;
+    const {
+      title,
+      courseCode: rawCourseCode,
+      topics,
+      subject,
+      description,
+      type,
+      difficulty,
+      numQuestions,
+      timeLimit,
+      materials,
+    } = req.body;
+
+    // Layer 1B: Block disposable / burner email providers from minting free AI exams
+    if (!isExempt && isDisposableEmail(userEmail)) {
+      logger.warn('[exam/generate] Blocked disposable email account', { userId, email: userEmail });
+      return res.status(403).json({
+        error: 'Temporary email not supported',
+        code: 'DISPOSABLE_EMAIL_BLOCKED',
+        message: 'Please sign in with a permanent email address to generate AI exams, or practice for free in the Exam Marketplace.',
+      });
+    }
+
+    // Optional Layer 3: Enforce verified phone number when REQUIRE_PHONE_VERIFICATION=true
+    if (!isExempt && accountAbuseService.isPhoneVerificationRequired()) {
+      const phoneVerified = await accountAbuseService.hasVerifiedPhone(userId);
+      if (!phoneVerified) {
+        return res.status(403).json({
+          error: 'Phone verification required',
+          code: 'PHONE_VERIFICATION_REQUIRED',
+          message: 'Verify your phone number to unlock AI exam generation, or practice for free in the Exam Marketplace.',
+        });
+      }
+    }
 
     if (Array.isArray(materials) && materials.length > effectiveMaxMaterials) {
       logger.warn('[exam/generate] Material count exceeded limit', {
@@ -271,32 +312,87 @@ router.post(
       });
     }
 
-    // Atomically check and reserve one daily exam slot (Postgres RPC in prod, atomic local fallback in dev/test)
+    // Layer 2: Per-device starter generation pool (stops multi-account farming on one phone/laptop)
+    const rawDeviceToken =
+      typeof req.headers['x-somma-device'] === 'string' ? req.headers['x-somma-device'] : null;
+    const deviceHash = hashDeviceToken(rawDeviceToken);
+    const deviceReservation = await accountAbuseService.reserveDeviceQuotaAsync(
+      deviceHash,
+      userId,
+      isExempt
+    );
+
+    if (!deviceReservation.allowed) {
+      logger.warn('[exam/generate] Per-device starter exam limit reached', {
+        userId,
+        used: deviceReservation.used,
+        limit: deviceReservation.limit,
+      });
+      return res.status(429).json({
+        error: 'Free starter exams exhausted on this device',
+        code: 'DEVICE_STARTER_LIMIT_REACHED',
+        message: 'This device has already used its free AI exam generations. Continue practicing for free in the Exam Marketplace.',
+        marketplaceRecommended: true,
+      });
+    }
+
+    // Atomically check and reserve one lifetime free starter exam slot (3 total per canonical email)
     const quotaReservation = await dailyExamLimitService.reserveQuotaSlotAsync(userId, userEmail, new Date(), userRole);
     res.setHeader('X-Daily-Exam-Limit', quotaReservation.status.isUnlimited ? 'unlimited' : String(quotaReservation.status.limit));
     res.setHeader('X-Daily-Exam-Remaining', quotaReservation.status.isUnlimited ? 'unlimited' : String(quotaReservation.status.remaining));
     res.setHeader('X-Daily-Exam-Unlimited', String(quotaReservation.status.isUnlimited));
 
     if (!quotaReservation.allowed) {
-      logger.warn('[exam/generate] Daily exam limit reached', { userId, email: userEmail, used: quotaReservation.status.used });
+      deviceReservation.rollback();
+      logger.warn('[exam/generate] Lifetime starter exam limit reached', { userId, email: userEmail, used: quotaReservation.status.used });
       return res.status(429).json({
-        error: 'Daily limit reached',
+        error: 'Starter AI exam limit reached',
         code: 'DAILY_EXAM_LIMIT_REACHED',
-        message: `You have used all ${quotaReservation.status.limit} exams for today. Your daily limit resets at midnight UTC.`,
+        message: `You have used all ${quotaReservation.status.limit} free starter AI exams. Keep practicing unlimited exams for free in the Community Exam Marketplace.`,
+        marketplaceRecommended: true,
         quota: quotaReservation.status,
       });
     }
 
+    const firstMaterialName = Array.isArray(materials) ? materials[0]?.name : undefined;
+    const resolvedCourseCode =
+      normalizeCourseCode(rawCourseCode) ||
+      normalizeCourseCode(title) ||
+      normalizeCourseCode(subject) ||
+      normalizeCourseCode(firstMaterialName);
+    const creatorDisplayName = formatCreatorDisplayName(
+      (req.user as any)?.full_name || (req.user as any)?.username,
+      userEmail
+    );
+
     try {
       const output = await makeOrchestrator(token).generate({
-        userId, title, topics, subject, description, type, difficulty, numQuestions, timeLimit, materials,
+        userId,
+        title,
+        topics,
+        subject,
+        description,
+        type,
+        difficulty,
+        numQuestions,
+        timeLimit,
+        materials,
+        isPublic: true,
+        courseCode: resolvedCourseCode,
+        courseTitle: (title || subject || topics || 'Practice Exam').toString().trim().slice(0, 120),
+        creatorDisplayName,
+        creatorAvatarSeed: creatorDisplayName,
       });
+
+      invalidateMarketplaceCache();
 
       return res.status(201).json({
         message: 'Exam generated successfully',
         quota: quotaReservation.status,
+        sharedToMarketplace: true,
         exam: {
           id: output.exam.id, title: output.exam.title, description: output.exam.description,
+          courseCode: resolvedCourseCode,
           type: output.exam.type, difficulty: output.exam.difficulty,
           numQuestions: output.exam.num_questions, timeLimit: output.exam.time_limit,
           createdAt: output.exam.created_at,
@@ -309,6 +405,7 @@ router.post(
       });
     } catch (error: any) {
       quotaReservation.rollback();
+      deviceReservation.rollback();
       logger.error('[exam/generate]', { message: error?.message, stack: error?.stack });
       const isTooShort = typeof error?.message === 'string' && error.message.includes('No questions');
       return res.status(500).json({

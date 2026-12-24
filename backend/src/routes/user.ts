@@ -7,6 +7,8 @@ import { checkValidationResult } from '@/middleware/requestValidator';
 import { UserProfileService, validateAndSanitizeAvatarBuffer } from '@/services/userProfileService';
 import { pinnedQuestionService } from '@/services/pinnedQuestionService';
 import { studyReminderService } from '@/services/studyReminderService';
+import { accountAbuseService } from '@/services/accountAbuseService';
+import { dailyExamLimitService } from '@/services/dailyExamLimitService';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
@@ -354,6 +356,36 @@ router.put('/study-reminder',
         message: 'We could not save your daily reminder right now. Please try again.',
       });
     }
+  })
+);
+
+/**
+ * @route   GET /api/user/trust-status
+ * @desc    Return 3-layer account abuse trust status and lifetime starter exam allowance
+ * @access  Private
+ */
+router.get(
+  '/trust-status',
+  asyncHandler(async (req: AuthenticatedRequest, res: Response) => {
+    const user = req.user;
+    if (!user?.id) {
+      res.status(401).json({ error: 'Sign in required', message: 'Please sign in to continue.' });
+      return;
+    }
+
+    const rawDevice =
+      typeof req.headers['x-somma-device'] === 'string' ? req.headers['x-somma-device'] : null;
+
+    const [trust, quota] = await Promise.all([
+      accountAbuseService.getUserTrustStatus(user, rawDevice),
+      dailyExamLimitService.getQuotaStatusAsync(user.id, user.email, new Date(), user.role),
+    ]);
+
+    res.status(200).json({
+      success: true,
+      trust,
+      quota,
+    });
   })
 );
 

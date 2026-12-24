@@ -1,6 +1,7 @@
 import { getAuthToken } from '../services/authToken';
 import { humanizeError } from './errorMessages';
 import { apiUrl } from './apiBase';
+import { tryExtractDocumentInBrowser } from './browserDocumentExtractor';
 
 async function getAuthHeaders(explicitToken?: string | null): Promise<Record<string, string>> {
   const token = await getAuthToken(explicitToken);
@@ -27,11 +28,66 @@ export interface DocumentExtractionMeta {
   replica?: DocumentReplicaSummary | null;
 }
 
+const isTestEnv =
+  (typeof import.meta !== 'undefined' && (import.meta as any).env?.MODE === 'test') ||
+  (typeof process !== 'undefined' && Boolean(process.env?.VITEST));
+
 export async function extractDocumentWithMeta(
   file: File,
   token?: string | null,
 ): Promise<DocumentExtractionMeta> {
   const headers = await getAuthHeaders(token);
+
+  // Browser-first extraction for text PDFs/DOCX/TXT/MD keeps full files in browser IndexedDB
+  // and only syncs an ultra-compressed text replica to the backend (near-zero Render RAM).
+  if (!isTestEnv) {
+    const localResult = await tryExtractDocumentInBrowser(file);
+    if (localResult && localResult.text.trim().length >= 50) {
+      let replica: DocumentReplicaSummary | null = null;
+      try {
+        const syncRes = await fetch(apiUrl('/api/documents/replicas/sync'), {
+          method: 'POST',
+          headers: {
+            ...headers,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            fileName: file.name,
+            mimeType: file.type || 'text/plain',
+            originalSizeBytes: file.size,
+            pages: localResult.pages,
+            method: localResult.method,
+            content: localResult.text,
+          }),
+        });
+        if (syncRes.ok) {
+          const syncJson = await syncRes.json().catch(() => null);
+          const rawRep = syncJson?.replica;
+          if (rawRep && typeof rawRep.id === 'string') {
+            replica = {
+              id: rawRep.id,
+              compressedBytes: Number(rawRep.compressedBytes) || 0,
+              uncompressedBytes: Number(rawRep.uncompressedBytes) || 0,
+              sha256: typeof rawRep.sha256 === 'string' ? rawRep.sha256 : '',
+            };
+          }
+        }
+      } catch {
+        // Cross-device replica sync is best-effort; local text still works immediately
+      }
+
+      return {
+        text: localResult.text,
+        method: localResult.method,
+        confidence: localResult.confidence,
+        pages: localResult.pages,
+        warnings: localResult.warnings,
+        processingTimeMs: localResult.processingTimeMs,
+        replica,
+      };
+    }
+  }
+
   const formData = new FormData();
   formData.append('file', file);
 

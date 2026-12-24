@@ -6,12 +6,13 @@ import { Page1Studio } from './Page1Studio';
 import { Page2Analytics } from './Page2Analytics';
 import { Page3History } from './Page3History';
 import { Page4Library } from './Page4Library';
+import { Page5Marketplace } from './Page5Marketplace';
 import { DashboardView, UploadedFileRecord } from './types';
 import { ExamConfig, ExamResult, Question } from '../../types';
 import AppIcon from '../AppIcon';
 import { DirectionalSlide } from '@/components/ui/motion-primitives';
 
-const VIEW_ORDER: DashboardView[] = ['studio', 'analytics', 'history', 'library'];
+const VIEW_ORDER: DashboardView[] = ['studio', 'marketplace', 'analytics', 'history', 'library'];
 
 interface DashboardLayoutProps {
   user: User;
@@ -139,7 +140,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             </button>
 
             <div className="flex items-center gap-2">
-              <AppIcon className="size-7 rounded-full shrink-0" />
+              <AppIcon className="size-7 shrink-0" />
               <span
                 className="font-['Preospe'] text-lg font-bold tracking-tight text-text-1"
                 style={{ fontFamily: "'Preospe', sans-serif" }}
@@ -178,6 +179,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
                 onExamStart={onExamStart}
                 onFileUploaded={handleFileUploaded}
                 initialMaterial={studioSeed ?? undefined}
+                onOpenMarketplace={() => handleSelectView('marketplace')}
+              />
+            )}
+
+            {currentView === 'marketplace' && (
+              <Page5Marketplace
+                onExamStart={onExamStart}
+                onCreateNewExam={() => handleSelectView('studio')}
               />
             )}
 

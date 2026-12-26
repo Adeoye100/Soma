@@ -43,7 +43,7 @@
     "framer-motion": "^12.38.0",
     "gsap": "^3.15.0",
     "lucide-react": "^1.7.0",
-    "mammoth": "^1.11.0",
+    "mammoth": "^1.13.1",
     "pdfjs-dist": "^4.10.38",
     "react": "^19.2.4",
     "react-dom": "^19.2.4",

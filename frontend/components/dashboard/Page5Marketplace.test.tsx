@@ -82,9 +82,11 @@ describe('Page5Marketplace & Browser-First Document Extraction', () => {
 
     expect(screen.getByText('Data Structures & Algorithms')).toBeInTheDocument();
     expect(screen.getByText(/Opeyemi A\./)).toBeInTheDocument();
-    expect(screen.getByText(/14 practiced/)).toBeInTheDocument();
+    expect(screen.getByText('OA')).toBeInTheDocument();
+    expect(screen.getByText(/14 students/)).toBeInTheDocument();
+    expect(document.querySelector('img[src*="dicebear"]')).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: /Take Exam \(Free/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Take Exam/i }));
 
     await waitFor(() => {
       expect(startSpy).toHaveBeenCalledWith('mkt-1');

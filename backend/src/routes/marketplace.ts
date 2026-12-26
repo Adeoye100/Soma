@@ -5,6 +5,7 @@ import { clampPagination } from '@/middleware/requestValidator';
 import { getClerkExamStore } from '@/routes/exam';
 import { ExamRow } from '@/seams/soma-store';
 import { formatCreatorDisplayName } from '@/services/accountAbuseService';
+import { resolveClerkUserProfile } from '@/services/clerkAuthVerifier';
 import { logger } from '@/shared/utils/logger';
 
 const router = Router();
@@ -38,25 +39,107 @@ export interface PublicMarketplaceExamCard {
   createdAt: string;
 }
 
+function needsCreatorResolution(displayName?: string | null): boolean {
+  const cleaned = (displayName || '').trim().toLowerCase();
+  return !cleaned || cleaned === 'somma student' || cleaned === 'soma student';
+}
+
+/**
+ * Resolve missing creator display names (e.g. legacy exams created before migration 013)
+ * using cached Clerk Backend API lookups. Only returns a privacy-safe name/username —
+ * NEVER exposes user_id, email, or scores.
+ */
+async function resolveCreatorNamesForRows(rows: ExamRow[]): Promise<Map<string, string>> {
+  const resolved = new Map<string, string>();
+  const uniqueIds = Array.from(
+    new Set(
+      rows
+        .filter((r) => needsCreatorResolution(r.creator_display_name) && Boolean(r.user_id))
+        .map((r) => r.user_id)
+    )
+  ).slice(0, 24);
+
+  if (uniqueIds.length === 0) return resolved;
+
+  await Promise.all(
+    uniqueIds.map(async (uid) => {
+      try {
+        const profile = await resolveClerkUserProfile(uid);
+        if (profile) {
+          const formatted = formatCreatorDisplayName(
+            profile.full_name,
+            profile.email,
+            profile.username
+          );
+          if (formatted && !needsCreatorResolution(formatted)) {
+            resolved.set(uid, formatted);
+          }
+        }
+      } catch {
+        // Best effort — fall back cleanly
+      }
+    })
+  );
+
+  return resolved;
+}
+
+function derivePublicCourseTitle(row: ExamRow): string {
+  const raw = (row.course_title || row.title || '').trim();
+  const isGeneric =
+    !raw ||
+    /^material review assessment$/i.test(raw) ||
+    /^comprehensive material review$/i.test(raw) ||
+    /^[a-z0-9]\s+exam$/i.test(raw);
+
+  if (!isGeneric) return raw;
+
+  const usableTopics = (Array.isArray(row.topics) ? row.topics : [])
+    .map((t) => String(t || '').trim())
+    .filter((t) => t.length >= 3 && !/^comprehensive material review$/i.test(t));
+
+  if (usableTopics.length > 0) {
+    return usableTopics.slice(0, 2).join(' · ').slice(0, 120);
+  }
+
+  if (row.course_code) {
+    return `${row.course_code} Practice Exam`;
+  }
+
+  return raw || 'Practice Exam';
+}
+
 /**
  * Strip all private fields (user_id, email, scores, raw notes, answer keys)
  * before returning an exam card to the Community Exam Marketplace.
  */
-function toPublicExamCard(row: ExamRow): PublicMarketplaceExamCard {
+function toPublicExamCard(
+  row: ExamRow,
+  resolvedCreatorNames?: Map<string, string>
+): PublicMarketplaceExamCard {
+  const storedName = (row.creator_display_name || '').trim();
+  const hydratedName = row.user_id ? resolvedCreatorNames?.get(row.user_id) : undefined;
   const displayName =
-    (row.creator_display_name || '').trim() ||
+    (!needsCreatorResolution(storedName) ? storedName : '') ||
+    hydratedName ||
+    storedName ||
     formatCreatorDisplayName(null, null);
+  const courseTitle = derivePublicCourseTitle(row);
+  const cleanTopics = (Array.isArray(row.topics) ? row.topics : [])
+    .map((t) => String(t || '').trim())
+    .filter((t) => t.length > 0 && !/^comprehensive material review$/i.test(t))
+    .slice(0, 8);
   return {
     id: row.id,
-    title: row.title,
+    title: courseTitle,
     courseCode: row.course_code ?? null,
-    courseTitle: (row.course_title || row.title || 'Practice Exam').trim(),
+    courseTitle,
     description: row.description ?? null,
     type: row.type,
     difficulty: row.difficulty,
     numQuestions: row.num_questions,
     timeLimit: typeof row.time_limit === 'number' ? row.time_limit : null,
-    topics: Array.isArray(row.topics) ? row.topics.slice(0, 8) : [],
+    topics: cleanTopics,
     creatorDisplayName: displayName,
     creatorAvatarSeed: row.creator_avatar_seed || displayName,
     attemptCount: typeof row.attempt_count === 'number' && row.attempt_count > 0 ? row.attempt_count : 1,
@@ -103,9 +186,10 @@ router.get(
       limit,
     });
 
+    const resolvedCreatorNames = await resolveCreatorNamesForRows(result.data);
     const payload = {
       success: true,
-      exams: result.data.map(toPublicExamCard),
+      exams: result.data.map((row) => toPublicExamCard(row, resolvedCreatorNames)),
       pagination: {
         page,
         limit,
@@ -152,9 +236,10 @@ router.get(
       limit: 3,
     });
 
+    const resolvedCreatorNames = await resolveCreatorNamesForRows(result.data);
     return res.status(200).json({
       success: true,
-      suggestions: result.data.map(toPublicExamCard),
+      suggestions: result.data.map((row) => toPublicExamCard(row, resolvedCreatorNames)),
     });
   })
 );
@@ -227,12 +312,14 @@ router.post(
 
     invalidateMarketplaceCache();
 
+    const resolvedCreatorNames = await resolveCreatorNamesForRows([publicExam]);
+
     // H-01 invariant: strictly strip correct_answer, explanation, and references before the exam starts
     return res.status(200).json({
       success: true,
       zeroBatteryUsed: true,
       exam: {
-        ...toPublicExamCard({ ...publicExam, attempt_count: updatedAttemptCount }),
+        ...toPublicExamCard({ ...publicExam, attempt_count: updatedAttemptCount }, resolvedCreatorNames),
       },
       questions: questions.map((q, idx) => ({
         id: q.id,

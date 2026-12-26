@@ -32,6 +32,7 @@ interface DailyReminderOnboardingModalProps {
   starterRemaining?: number | null;
   starterLimit?: number | null;
   isEditing?: boolean;
+  welcomeOnly?: boolean;
   onSave: (prefs: StudyReminderPreferences) => Promise<void> | void;
   onSkip: () => Promise<void> | void;
   onOpenMarketplace?: () => void;
@@ -61,6 +62,7 @@ const DailyReminderOnboardingModal: React.FC<DailyReminderOnboardingModalProps> 
   starterRemaining = 3,
   starterLimit = 3,
   isEditing = false,
+  welcomeOnly = false,
   onSave,
   onSkip,
   onOpenMarketplace,
@@ -147,9 +149,11 @@ const DailyReminderOnboardingModal: React.FC<DailyReminderOnboardingModalProps> 
               <p className="text-[10px] font-mono font-semibold uppercase tracking-widest text-muted-foreground">
                 {isEditing
                   ? 'Daily Study Reminder'
-                  : step === 'welcome'
-                    ? 'Step 1 of 2 · Welcome to Somma'
-                    : 'Step 2 of 2 · Daily Study Reminder'}
+                  : welcomeOnly && step === 'welcome'
+                    ? 'What is New · How Free Exams Work'
+                    : step === 'welcome'
+                      ? 'Step 1 of 2 · Welcome to Somma'
+                      : 'Step 2 of 2 · Daily Study Reminder'}
               </p>
               <h2
                 id="daily-reminder-onboarding-title"
@@ -357,23 +361,43 @@ const DailyReminderOnboardingModal: React.FC<DailyReminderOnboardingModalProps> 
         {/* Footer */}
         <div className="flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between gap-2.5 border-t border-border px-6 py-4 bg-muted/20">
           {step === 'welcome' ? (
-            <>
-              <button
-                type="button"
-                onClick={onSkip}
-                className="text-xs font-medium text-muted-foreground hover:text-foreground py-2 px-3 rounded-none transition-colors"
-              >
-                Skip for now
-              </button>
-              <Button
-                type="button"
-                onClick={() => setStep('reminder')}
-                className="h-10 px-5"
-              >
-                <span>Next: Study Reminder</span>
-                <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden="true" />
-              </Button>
-            </>
+            welcomeOnly ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setStep('reminder')}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground py-2 px-3 rounded-none transition-colors"
+                >
+                  Edit study reminder
+                </button>
+                <Button
+                  type="button"
+                  onClick={onSkip}
+                  className="h-10 px-5"
+                >
+                  <Check className="h-4 w-4 mr-1.5" aria-hidden="true" />
+                  <span>Got it, continue</span>
+                </Button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={onSkip}
+                  className="text-xs font-medium text-muted-foreground hover:text-foreground py-2 px-3 rounded-none transition-colors"
+                >
+                  Skip for now
+                </button>
+                <Button
+                  type="button"
+                  onClick={() => setStep('reminder')}
+                  className="h-10 px-5"
+                >
+                  <span>Next: Study Reminder</span>
+                  <ArrowRight className="h-4 w-4 ml-1.5" aria-hidden="true" />
+                </Button>
+              </>
+            )
           ) : (
             <>
               <div className="flex items-center gap-2">

@@ -521,7 +521,19 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
       return;
     }
 
-    const effectiveTitle = config.title.trim() || `${activeTopics || 'Material Review'} Assessment`;
+    const firstMaterialTitle = materials[0]?.name
+      ? materials[0].name
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[_-]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : '';
+    const effectiveTitle = (
+      config.title.trim() ||
+      (activeTopics ? activeTopics.slice(0, 60) : '') ||
+      firstMaterialTitle ||
+      (courseCode.trim() ? `${courseCode.trim()} Practice Exam` : 'Study Practice Exam')
+    ).trim();
 
     const finalConfig: ExamConfig = {
       ...config,
@@ -657,7 +669,6 @@ export const Page1Studio: React.FC<Page1StudioProps> = ({
                 setConfig(prev => ({
                   ...prev,
                   topics: e.target.value,
-                  title: prev.title || `${e.target.value.slice(0, 30)} Exam`
                 }));
               }}
               data-gramm="false"

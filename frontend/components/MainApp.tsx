@@ -40,6 +40,24 @@ interface MainAppProps {
   onAvatarUpdate: (newAvatarUrl: string) => void;
 }
 
+const WELCOME_ONBOARDING_V2_PREFIX = 'somma_onboarding_v2_seen::';
+
+function hasSeenWelcomeOnboardingV2(userId: string): boolean {
+  try {
+    return localStorage.getItem(`${WELCOME_ONBOARDING_V2_PREFIX}${userId}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function markWelcomeOnboardingV2Seen(userId: string): void {
+  try {
+    localStorage.setItem(`${WELCOME_ONBOARDING_V2_PREFIX}${userId}`, '1');
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => {
   const { updateDisplayName } = useAuth();
   const [initialActiveExam] = useState<PersistedActiveExam | null>(() =>
@@ -77,6 +95,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
   );
   const [showReminderOnboarding, setShowReminderOnboarding] = useState(false);
   const [isEditingReminder, setIsEditingReminder] = useState(false);
+  const [isWelcomeOnlyOnboarding, setIsWelcomeOnlyOnboarding] = useState(false);
   const [showReminderBanner, setShowReminderBanner] = useState(false);
   const [trustStatus, setTrustStatus] = useState<UserTrustStatus | null>(null);
   const [starterQuota, setStarterQuota] = useState<DailyExamQuota | null>(null);
@@ -117,6 +136,11 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
       setReminderPrefs(loaded);
       if (!loaded || !loaded.onboardingCompleted) {
         setIsEditingReminder(false);
+        setIsWelcomeOnlyOnboarding(false);
+        setShowReminderOnboarding(true);
+      } else if (!hasSeenWelcomeOnboardingV2(user.id)) {
+        setIsEditingReminder(false);
+        setIsWelcomeOnlyOnboarding(true);
         setShowReminderOnboarding(true);
       } else {
         setShowReminderOnboarding(false);
@@ -162,11 +186,13 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
 
   const handleSaveStudyReminder = useCallback(async (prefs: StudyReminderPreferences) => {
     if (!user?.id) return;
+    markWelcomeOnboardingV2Seen(user.id);
     const token = await getAuthToken().catch(() => null);
     const saved = await saveStudyReminder(user.id, prefs, token);
     setReminderPrefs(saved);
     setShowReminderOnboarding(false);
     setIsEditingReminder(false);
+    setIsWelcomeOnlyOnboarding(false);
   }, [user?.id]);
 
   const handleSkipStudyReminder = useCallback(async () => {
@@ -174,7 +200,8 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
       setShowReminderOnboarding(false);
       return;
     }
-    if (!isEditingReminder) {
+    markWelcomeOnboardingV2Seen(user.id);
+    if (!isEditingReminder && !isWelcomeOnlyOnboarding) {
       const token = await getAuthToken().catch(() => null);
       const skipped = await saveStudyReminder(
         user.id,
@@ -192,7 +219,8 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
     }
     setShowReminderOnboarding(false);
     setIsEditingReminder(false);
-  }, [isEditingReminder, reminderPrefs, user?.id]);
+    setIsWelcomeOnlyOnboarding(false);
+  }, [isEditingReminder, isWelcomeOnlyOnboarding, reminderPrefs, user?.id]);
 
   const handleDismissReminderBanner = useCallback(() => {
     if (user?.id) {
@@ -394,6 +422,7 @@ const MainApp: React.FC<MainAppProps> = ({ user, onLogout, onAvatarUpdate }) => 
           starterRemaining={starterQuota?.remaining ?? null}
           starterLimit={starterQuota?.limit ?? null}
           isEditing={isEditingReminder}
+          welcomeOnly={isWelcomeOnlyOnboarding}
           onSave={handleSaveStudyReminder}
           onSkip={handleSkipStudyReminder}
           onOpenMarketplace={() => setDashboardView('marketplace')}

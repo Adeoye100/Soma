@@ -30,6 +30,16 @@ const TYPE_FILTERS = [
   { id: 'ESSAY', label: 'Essay' },
 ] as const;
 
+function getCreatorInitials(name: string): string {
+  const cleaned = (name || '').trim();
+  if (!cleaned) return 'SS';
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+  }
+  return cleaned.slice(0, 2).toUpperCase();
+}
+
 export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
   onExamStart,
   onCreateNewExam,
@@ -236,17 +246,17 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4" data-testid="marketplace-grid">
           {exams.map((exam) => {
-            const avatarUrl = `https://api.dicebear.com/10.x/triangles/svg?seed=${encodeURIComponent(
-              exam.creatorAvatarSeed || exam.creatorDisplayName
-            )}`;
+            const creatorInitials = getCreatorInitials(exam.creatorDisplayName);
             const isStarting = startingExamId === exam.id;
+            const attemptsLabel =
+              exam.attemptCount === 1 ? '1 student' : `${exam.attemptCount} students`;
             return (
               <article
                 key={exam.id}
                 data-testid={`marketplace-card-${exam.id}`}
-                className="flex flex-col justify-between gap-4 border border-border bg-surface-1 p-4 transition-[border-color] duration-150 hover:border-foreground/50"
+                className="flex flex-col justify-between gap-4 border border-border bg-surface-1 p-5 transition-[border-color] duration-150 hover:border-foreground/50"
               >
-                <div className="flex flex-col gap-2.5">
+                <div className="flex flex-col gap-3">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       {exam.courseCode && (
@@ -258,12 +268,12 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
                         {exam.type.replace('_', ' ')}
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono uppercase text-text-3 shrink-0">
+                    <span className="text-[10px] font-mono uppercase tracking-wider text-text-3 shrink-0">
                       {exam.difficulty}
                     </span>
                   </div>
 
-                  <h2 className="text-base font-semibold text-text-1 leading-snug line-clamp-2">
+                  <h2 className="text-[15px] font-semibold text-text-1 leading-snug line-clamp-2 min-h-[2.6rem]">
                     {exam.courseTitle}
                   </h2>
 
@@ -280,37 +290,38 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
                     </div>
                   )}
 
-                  <div className="flex items-center gap-3 text-[11px] font-mono text-text-3 pt-1">
-                    <span className="inline-flex items-center gap-1">
-                      <Layers className="size-3" aria-hidden="true" />
-                      {exam.numQuestions} Qs
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] font-mono text-text-2 tabular-nums">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Layers className="size-3 text-text-3" aria-hidden="true" />
+                      <span>{exam.numQuestions} Qs</span>
                     </span>
                     {exam.timeLimit && (
-                      <span className="inline-flex items-center gap-1">
-                        <Clock className="size-3" aria-hidden="true" />
-                        {exam.timeLimit}m
+                      <span className="inline-flex items-center gap-1.5">
+                        <Clock className="size-3 text-text-3" aria-hidden="true" />
+                        <span>{exam.timeLimit}m</span>
                       </span>
                     )}
-                    <span className="inline-flex items-center gap-1">
-                      <Users className="size-3" aria-hidden="true" />
-                      {exam.attemptCount} practiced
+                    <span className="inline-flex items-center gap-1.5">
+                      <Users className="size-3 text-text-3" aria-hidden="true" />
+                      <span>{attemptsLabel}</span>
                     </span>
                   </div>
                 </div>
 
-                <div className="flex flex-col gap-3 pt-3 border-t border-border">
+                <div className="flex flex-col gap-3 pt-3.5 border-t border-border">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <img
-                        src={avatarUrl}
-                        alt={exam.creatorDisplayName}
-                        className="size-6 border border-border bg-surface-3 shrink-0"
-                      />
+                      <span
+                        aria-hidden="true"
+                        className="inline-flex size-6 items-center justify-center border border-border bg-surface-2 text-[10px] font-mono font-semibold text-text-1 shrink-0"
+                      >
+                        {creatorInitials}
+                      </span>
                       <span className="text-xs text-text-2 truncate">
-                        Shared by <strong className="text-text-1 font-medium">{exam.creatorDisplayName}</strong>
+                        by <strong className="text-text-1 font-medium">{exam.creatorDisplayName}</strong>
                       </span>
                     </div>
-                    <span className="text-[10px] font-mono uppercase text-text-3 shrink-0">
+                    <span className="inline-flex items-center px-1.5 py-0.5 border border-border bg-base text-[10px] font-mono uppercase tracking-wider text-text-2 shrink-0">
                       0 Battery
                     </span>
                   </div>
@@ -329,7 +340,7 @@ export const Page5Marketplace: React.FC<Page5MarketplaceProps> = ({
                     ) : (
                       <>
                         <Play className="size-3.5" aria-hidden="true" />
-                        <span>Take Exam (Free · 0 Battery)</span>
+                        <span>Take Exam</span>
                       </>
                     )}
                   </button>

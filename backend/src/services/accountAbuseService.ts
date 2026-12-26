@@ -118,9 +118,13 @@ export function normalizeCourseCode(raw?: string | null): string | null {
 }
 
 /**
- * Privacy-safe creator label for Community Exam Marketplace (never leaks full email).
+ * Privacy-safe creator label for Community Exam Marketplace (never leaks full email or user ID).
  */
-export function formatCreatorDisplayName(fullName?: string | null, email?: string | null): string {
+export function formatCreatorDisplayName(
+  fullName?: string | null,
+  email?: string | null,
+  username?: string | null
+): string {
   const cleanName = (fullName || '').trim();
   if (cleanName && !cleanName.includes('@')) {
     const parts = cleanName.split(/\s+/).filter(Boolean);
@@ -128,6 +132,10 @@ export function formatCreatorDisplayName(fullName?: string | null, email?: strin
       return `${parts[0]} ${parts[1][0].toUpperCase()}.`;
     }
     return parts[0].slice(0, 24);
+  }
+  const cleanUsername = (username || '').trim().replace(/^@+/, '');
+  if (cleanUsername && !cleanUsername.includes('@')) {
+    return cleanUsername.slice(0, 24);
   }
   const cleanEmail = (email || '').trim();
   if (cleanEmail && !cleanEmail.endsWith('@clerk.local')) {

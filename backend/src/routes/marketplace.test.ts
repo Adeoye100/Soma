@@ -123,4 +123,49 @@ describe('Community Exam Marketplace & Zero-AI Evaluation', () => {
       })
     ).rejects.toMatchObject({ status: 403 });
   });
+
+  it('replaces generic legacy titles with real topic titles and never leaks user_id or email', async () => {
+    const store = getClerkExamStore();
+    const orchestrator = new ExamOrchestrator(
+      store,
+      async () => [
+        {
+          question_text: 'What is normalization in relational databases?',
+          question_type: 'OBJECTIVE',
+          options: ['A) Reducing redundancy', 'B) Encrypting disks'],
+          correct_answer: 'A) Reducing redundancy',
+          explanation: 'Normalization organizes tables to reduce redundancy.',
+          difficulty: 'medium',
+          topic: 'Database Normalization',
+          order_index: 0,
+          points: 10,
+        },
+      ],
+      jest.fn()
+    );
+
+    await orchestrator.generate({
+      userId: 'user_legacy_99',
+      title: 'Material Review Assessment',
+      courseTitle: 'Material Review Assessment',
+      topics: 'Database Normalization, SQL Joins',
+      type: 'OBJECTIVE',
+      difficulty: 'medium',
+      numQuestions: 1,
+      timeLimit: 15,
+      materials: [{ content: 'Normalization eliminates update anomalies.', mimeType: 'text/plain' }],
+      isPublic: true,
+      creatorDisplayName: 'adeoye100',
+    });
+
+    const app = buildAuthedApp('user_student_viewer');
+    const res = await request(app).get('/api/marketplace/exams');
+    expect(res.status).toBe(200);
+    expect(res.body.exams).toHaveLength(1);
+    const card = res.body.exams[0];
+    expect(card.courseTitle).toBe('Database Normalization · SQL Joins');
+    expect(card.creatorDisplayName).toBe('adeoye100');
+    expect(card.user_id).toBeUndefined();
+    expect(card.email).toBeUndefined();
+  });
 });

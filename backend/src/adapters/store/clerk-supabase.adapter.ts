@@ -179,7 +179,7 @@ export class ClerkSupabaseStoreAdapter implements SomaStore {
         let query = this.db
           .from('clerk_exams')
           .select(
-            'id, title, description, type, difficulty, num_questions, time_limit, status, is_public, course_code, course_title, creator_display_name, creator_avatar_seed, topics, attempt_count, created_at, updated_at',
+            'id, user_id, title, description, type, difficulty, num_questions, time_limit, status, is_public, course_code, course_title, creator_display_name, creator_avatar_seed, topics, attempt_count, created_at, updated_at',
             { count: 'exact' }
           )
           .eq('is_public', true)

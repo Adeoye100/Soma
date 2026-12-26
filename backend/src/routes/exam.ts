@@ -355,20 +355,42 @@ router.post(
     }
 
     const firstMaterialName = Array.isArray(materials) ? materials[0]?.name : undefined;
+    const cleanedMaterialTitle = typeof firstMaterialName === 'string'
+      ? firstMaterialName
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[_-]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : '';
     const resolvedCourseCode =
       normalizeCourseCode(rawCourseCode) ||
       normalizeCourseCode(title) ||
       normalizeCourseCode(subject) ||
       normalizeCourseCode(firstMaterialName);
     const creatorDisplayName = formatCreatorDisplayName(
-      (req.user as any)?.full_name || (req.user as any)?.username,
-      userEmail
+      (req.user as any)?.full_name,
+      userEmail,
+      (req.user as any)?.username
     );
+    const rawTitleTrimmed = typeof title === 'string' ? title.trim() : '';
+    const isGenericTitle =
+      !rawTitleTrimmed ||
+      /^material review assessment$/i.test(rawTitleTrimmed) ||
+      /^[a-z0-9]\s+exam$/i.test(rawTitleTrimmed);
+    const resolvedCourseTitle = (
+      (!isGenericTitle ? rawTitleTrimmed : '') ||
+      (typeof subject === 'string' ? subject.trim() : '') ||
+      cleanedMaterialTitle ||
+      (typeof topics === 'string' && !/^comprehensive material review$/i.test(topics.trim())
+        ? topics.trim()
+        : '') ||
+      (resolvedCourseCode ? `${resolvedCourseCode} Practice Exam` : 'Study Practice Exam')
+    ).slice(0, 120);
 
     try {
       const output = await makeOrchestrator(token).generate({
         userId,
-        title,
+        title: resolvedCourseTitle,
         topics,
         subject,
         description,
@@ -379,7 +401,7 @@ router.post(
         materials,
         isPublic: true,
         courseCode: resolvedCourseCode,
-        courseTitle: (title || subject || topics || 'Practice Exam').toString().trim().slice(0, 120),
+        courseTitle: resolvedCourseTitle,
         creatorDisplayName,
         creatorAvatarSeed: creatorDisplayName,
       });

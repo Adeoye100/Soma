@@ -33,13 +33,24 @@ interface JwksCacheEntry {
 const JWKS_CACHE_TTL_MS = 60 * 60 * 1000; // 1 hour
 const jwksCache = new Map<string, JwksCacheEntry>();
 
-const CLERK_EMAIL_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
-const clerkEmailCache = new Map<string, { email: string; fetchedAt: number }>();
+export interface ClerkResolvedProfile {
+  email?: string;
+  username?: string;
+  full_name?: string;
+}
 
-async function resolveClerkUserEmail(sub: string): Promise<string | null> {
-  const cached = clerkEmailCache.get(sub);
-  if (cached && Date.now() - cached.fetchedAt < CLERK_EMAIL_CACHE_TTL_MS) {
-    return cached.email;
+const CLERK_PROFILE_CACHE_TTL_MS = 15 * 60 * 1000; // 15 minutes
+const clerkProfileCache = new Map<string, { profile: ClerkResolvedProfile; fetchedAt: number }>();
+
+/**
+ * Look up a Clerk user's primary email, username, and full name via the Clerk Backend API
+ * with a 15-minute in-memory cache. Never exposes raw Clerk secrets; skips in unit tests.
+ */
+export async function resolveClerkUserProfile(sub: string): Promise<ClerkResolvedProfile | null> {
+  if (!sub || typeof sub !== 'string') return null;
+  const cached = clerkProfileCache.get(sub);
+  if (cached && Date.now() - cached.fetchedAt < CLERK_PROFILE_CACHE_TTL_MS) {
+    return cached.profile;
   }
 
   const secretKey = process.env.CLERK_SECRET_KEY?.trim();
@@ -53,27 +64,42 @@ async function resolveClerkUserEmail(sub: string): Promise<string | null> {
         Authorization: `Bearer ${secretKey}`,
         Accept: 'application/json',
       },
+      signal: typeof AbortSignal?.timeout === 'function' ? AbortSignal.timeout(4000) : undefined,
     });
     if (!response.ok) {
       return null;
     }
 
     const user = (await response.json()) as {
+      username?: string | null;
+      first_name?: string | null;
+      last_name?: string | null;
       primary_email_address_id?: string;
       email_addresses?: Array<{ id?: string; email_address?: string }>;
     };
 
     const primary = user.email_addresses?.find((e) => e.id === user.primary_email_address_id);
-    const resolved = (primary?.email_address || user.email_addresses?.[0]?.email_address || '')
+    const resolvedEmail = (primary?.email_address || user.email_addresses?.[0]?.email_address || '')
       .trim()
       .toLowerCase();
+    const resolvedUsername = typeof user.username === 'string' && user.username.trim()
+      ? user.username.trim()
+      : undefined;
+    const fullNameParts = [user.first_name, user.last_name]
+      .filter((part): part is string => typeof part === 'string' && part.trim().length > 0)
+      .map((part) => part.trim());
+    const resolvedFullName = fullNameParts.length > 0 ? fullNameParts.join(' ') : undefined;
 
-    if (resolved) {
-      clerkEmailCache.set(sub, { email: resolved, fetchedAt: Date.now() });
-      return resolved;
-    }
+    const profile: ClerkResolvedProfile = {
+      email: resolvedEmail || undefined,
+      username: resolvedUsername,
+      full_name: resolvedFullName,
+    };
+
+    clerkProfileCache.set(sub, { profile, fetchedAt: Date.now() });
+    return profile;
   } catch (err: any) {
-    logger.warn('[ClerkAuthVerifier] Failed to look up Clerk user email:', { sub, error: err?.message });
+    logger.warn('[ClerkAuthVerifier] Failed to look up Clerk user profile:', { sub, error: err?.message });
   }
 
   return null;
@@ -354,12 +380,23 @@ export async function verifyClerkToken(token: string): Promise<ClerkVerifiedUser
     const payload = jwt.verify(token, signingKey, verifyOptions) as JwtPayload;
     const verifiedUser = buildUserFromPayload(payload);
 
-    // Default Clerk session JWTs omit the email claim; resolve verified primary email
-    // via Clerk Backend API so admin/testing email exemptions work reliably.
-    if (verifiedUser.email.endsWith('@clerk.local')) {
-      const apiEmail = await resolveClerkUserEmail(verifiedUser.id);
-      if (apiEmail) {
-        verifiedUser.email = apiEmail;
+    // Default Clerk session JWTs omit email, username, and full name claims; resolve them
+    // via Clerk Backend API (cached) so admin exemptions and Marketplace creator names work.
+    if (
+      verifiedUser.email.endsWith('@clerk.local') ||
+      (!verifiedUser.full_name && !verifiedUser.username)
+    ) {
+      const profile = await resolveClerkUserProfile(verifiedUser.id);
+      if (profile) {
+        if (profile.email && verifiedUser.email.endsWith('@clerk.local')) {
+          verifiedUser.email = profile.email;
+        }
+        if (profile.username && !verifiedUser.username) {
+          verifiedUser.username = profile.username;
+        }
+        if (profile.full_name && !verifiedUser.full_name) {
+          verifiedUser.full_name = profile.full_name;
+        }
       }
     }
 

@@ -26,7 +26,7 @@ describe('DailyReminderOnboardingModal and humanized reminder messages', () => {
     }
   });
 
-  it('allows selecting a preferred study time and saving daily reminder preferences', async () => {
+  it('guides new users through Step 1 (starter exams & marketplace) and Step 2 (daily reminder)', async () => {
     const onSave = vi.fn();
     const onSkip = vi.fn();
 
@@ -38,6 +38,13 @@ describe('DailyReminderOnboardingModal and humanized reminder messages', () => {
       />
     );
 
+    // Step 1: Welcome / Account protection / Marketplace intro
+    expect(screen.getByTestId('onboarding-step-welcome')).toBeInTheDocument();
+    expect(screen.getByText(/Welcome, Tobi/i)).toBeInTheDocument();
+    expect(screen.getByText(/3 of 3 free starter AI exams/i)).toBeInTheDocument();
+
+    // Advance to Step 2: Daily study reminder
+    fireEvent.click(screen.getByRole('button', { name: /Next: Study Reminder/i }));
     expect(screen.getByText(/Welcome in, Tobi/i)).toBeInTheDocument();
 
     // Switch to Early morning preset (07:30) and confirm live preview updates
@@ -60,6 +67,24 @@ describe('DailyReminderOnboardingModal and humanized reminder messages', () => {
         })
       );
     });
+  });
+
+  it('supports welcomeOnly mode for returning users who already completed legacy reminder setup', () => {
+    const onSave = vi.fn();
+    const onSkip = vi.fn();
+
+    render(
+      <DailyReminderOnboardingModal
+        firstName="Tobi"
+        welcomeOnly
+        onSave={onSave}
+        onSkip={onSkip}
+      />
+    );
+
+    expect(screen.getByTestId('onboarding-step-welcome')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Got it, continue/i }));
+    expect(onSkip).toHaveBeenCalledTimes(1);
   });
 
   it('triggers due-now check strictly inside the scheduled day/time window and respects dismissal', () => {
